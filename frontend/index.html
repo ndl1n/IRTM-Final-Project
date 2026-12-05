@@ -1,33 +1,288 @@
 <!doctype html>
 <html lang="zh-Hant">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>LawExplore｜法律資訊探索系統</title><link rel="stylesheet" href="/style.css"></head>
+<head>
+ <meta charset="utf-8">
+ <meta name="viewport" content="width=device-width, initial-scale=1">
+ <title>LawExplore｜法律資訊探索系統</title>
+ <link rel="stylesheet" href="/style.css">
+ <script src="/app.js" type="module"></script>
+</head>
 <body>
-<aside class="sidebar">
- <a class="brand" href="#search"><span class="brand-icon">L<span>↗</span></span><span>LawExplore<small>法律資訊探索系統</small></span></a>
- <nav aria-label="主要導覽">
-  <button class="nav active" data-page="search"><span aria-hidden="true">⌕</span>法律問題搜尋</button>
-  <button class="nav" data-page="explore"><span aria-hidden="true">⋈</span>法律詞組探索</button>
- </nav>
-</aside>
-<main>
- <div class="content">
+<header class="site-header">
+ <div class="header-inner">
+  <a class="brand" href="#search">
+   <span class="brand-icon" aria-hidden="true">⚖&#xfe0e;</span>
+   <span>LawExplore</span><small>智慧法律資訊探索</small>
+  </a>
+  <nav aria-label="主要導覽">
+   <button class="nav active" data-page="search" aria-current="page">搜尋</button>
+   <button class="nav" data-page="explore">詞組探索</button>
+   <button class="nav" data-page="research">研究結果</button>
+  </nav>
+ </div>
+</header>
+
+<main class="content">
  <div id="global-error" class="error" role="alert" hidden></div>
  <section id="page-search" class="page">
-  <h1>法律問題搜尋</h1>
-  <form id="search-form" class="search-box"><label class="sr-only" for="query">輸入法律問題</label><span class="search-icon">⌕</span><input id="query" maxlength="200" required placeholder="例如：出租人應該負責修繕嗎？" autocomplete="off"><button class="primary" type="submit">搜尋 <span>↗</span></button></form>
-  <div class="examples"><span>試試看</span><button data-query="租屋押金">租屋押金</button><button data-query="租屋電費">租屋電費</button><button data-query="加班工資">加班工資</button><button data-query="個人資料蒐集">個人資料蒐集</button><button data-query="停車罰鍰">停車罰鍰</button></div>
-  <div class="filter-row"><label>搜尋領域 <select id="domain"><option value="">全部領域</option></select></label><label>顯示 <select id="top-k"><option>5</option><option>10</option><option>20</option></select> 筆</label></div>
-  <div class="workspace-grid"><div><div class="section-heading"><h2 id="results-title">搜尋結果</h2><span id="result-count" class="subtle">等待查詢</span></div><div id="search-status" role="status" aria-live="polite"></div><div id="results"><div class="empty"><span class="empty-symbol">⌕</span><h3>先提出一個問題</h3><p>輸入問題或點選上方範例。</p></div></div></div>
-   <aside class="context-panel"><h3>相關詞組</h3><div id="suggestions" class="suggestions"><span class="subtle">搜尋後顯示</span></div><div class="data-summary"><h3>收錄範圍</h3><div id="domain-counts"></div></div></aside></div>
+  <div class="search-hero">
+   <div class="hero-content">
+    <h1>用生活化問題找相關法條</h1>
+    <form id="search-form" class="search-box">
+     <label class="sr-only" for="query">輸入法律問題</label>
+     <span class="search-icon" aria-hidden="true"></span>
+     <input id="query" maxlength="200" required placeholder="例如：租屋漏水，房東一直不修怎麼辦？" autocomplete="off">
+     <button class="clear-query" id="clear-query" type="button" aria-label="清除查詢" hidden>×</button>
+     <button class="primary" type="submit">開始搜尋</button>
+    </form>
+    <div class="examples" id="search-examples">
+     <span>試試看</span>
+     <button data-query="租屋漏水，房東一直不修怎麼辦？">租屋漏水</button>
+     <button data-query="租屋押金">租屋押金</button>
+     <button data-query="租屋電費">租屋電費</button>
+     <button data-query="加班工資">加班工資</button>
+     <button data-query="個人資料蒐集">個人資料蒐集</button>
+     <button data-query="停車罰鍰">停車罰鍰</button>
+    </div>
+    <section class="refinement-area" id="refinement-area" aria-labelledby="refinement-title" hidden>
+     <div class="refinement-heading">
+      <h2 id="refinement-title">推薦法律詞組</h2>
+      <span class="subtle" id="refinement-help">點選詞組加入原問題並重新搜尋</span>
+     </div>
+     <div id="suggestions" class="suggestion-chips"></div>
+    </section>
+   </div>
+   <img class="hero-illustration" src="/legal-search-hero.webp" width="768" height="512" alt="">
+  </div>
+
+  <div class="filter-row">
+   <label>搜尋領域 <select id="domain"><option value="">全部領域</option></select></label>
+   <label>顯示 <select id="top-k"><option>5</option><option>10</option><option>20</option></select> 筆</label>
+   <label>主要方法 <select id="search-method" disabled></select></label>
+   <button class="text-button jump-to-comparison" id="jump-to-comparison" type="button">查看名次對照 ↓</button>
+  </div>
+  <p class="subtle semantic-status" id="semantic-status" hidden></p>
+
+  <div class="workspace-grid search-workspace">
+   <section class="results-panel surface" aria-labelledby="results-title">
+    <div class="section-heading">
+     <h2 id="results-title"><span class="section-icon" aria-hidden="true">▤</span>相關法條結果</h2>
+     <span id="result-count" class="subtle" role="status">等待查詢</span>
+    </div>
+    <div id="search-status" role="status" aria-live="polite"></div>
+    <div id="results">
+     <div class="empty"><h3>先提出一個問題</h3><p>輸入生活情境，或點選上方範例開始。</p></div>
+    </div>
+   </section>
+
+   <div class="search-aside">
+    <section class="surface context-panel" aria-labelledby="context-title">
+     <h2 id="context-title"><span class="section-icon" aria-hidden="true">◎</span>探索面板</h2>
+     <div id="query-analysis"><p class="subtle">搜尋後顯示查詢詞組與結果領域。</p></div>
+     <div class="data-summary" id="corpus-summary" hidden>
+      <details><summary>語料收錄範圍</summary><div id="domain-counts"></div></details>
+     </div>
+    </section>
+    <section class="surface rank-panel" aria-labelledby="comparison-title">
+     <div class="section-heading">
+      <h2 id="comparison-title" tabindex="-1"><span class="section-icon" aria-hidden="true">⇄</span>名次對照</h2>
+      <label>比較方法 <select id="comparison-method" disabled></select></label>
+     </div>
+     <div id="rank-comparison"><p class="subtle">搜尋後可比較兩種方法的結果。</p></div>
+    </section>
+   </div>
+  </div>
+
+  <section class="surface search-guide" aria-labelledby="guide-title">
+   <h2 id="guide-title">搜尋依據</h2>
+   <p><strong>文字命中</strong><span>摘錄標示查詢詞在收錄文本中的位置。</span></p>
+   <p><strong>詞組推薦</strong><span>取自口語對照及本次命中的文本。</span></p>
+   <p><strong>來源可追溯</strong><span>從每張卡片開啟全文、版本資訊或官方來源。</span></p>
+  </section>
  </section>
+
  <section id="page-explore" class="page" hidden>
-  <h1>法律詞組探索</h1>
-  <form id="phrase-form" class="search-box"><label class="sr-only" for="phrase-input">查詢詞組</label><span class="search-icon">⋈</span><input id="phrase-input" maxlength="200" required value="修繕" placeholder="輸入詞組，例如修繕"><button class="primary" type="submit">探索詞組 ↗</button></form>
-  <div id="phrase-seeds" class="examples"></div><div id="phrase-status" role="status" aria-live="polite"></div><div id="phrase-result"></div>
+  <div class="phrase-top">
+   <div class="search-hero phrase-hero">
+    <div class="hero-content">
+     <h1>法律詞組探索器</h1>
+     <p class="phrase-intro">查找詞組出現在哪些條文，沿著共現詞追到原文。</p>
+     <form id="phrase-form" class="search-box">
+      <label class="sr-only" for="phrase-input">查詢詞組</label>
+      <span class="search-icon" aria-hidden="true"></span>
+      <input id="phrase-input" maxlength="200" required placeholder="輸入法律詞組，例如租賃契約">
+      <button class="clear-query" id="clear-phrase" type="button" aria-label="清除詞組輸入" hidden>×</button>
+      <button class="primary" type="submit">開始探索</button>
+     </form>
+     <div id="phrase-seeds" class="examples"></div>
+    </div>
+    <img class="hero-illustration" src="/phrase-explorer-hero.webp" width="768" height="512" alt="">
+   </div>
+   <section class="surface phrase-summary" aria-labelledby="phrase-summary-title">
+    <h2 id="phrase-summary-title" tabindex="-1"><span class="section-icon" aria-hidden="true">▤</span>詞組摘要</h2>
+    <div id="phrase-summary-content"><p class="subtle">查詢後可查看出現次數、文本數及法條數。</p></div>
+   </section>
+  </div>
+  <nav id="phrase-history" class="phrase-history" aria-label="詞組探索路徑" hidden></nav>
+  <div id="phrase-status" role="status" aria-live="polite"></div>
+  <div id="phrase-result" hidden>
+   <section id="phrase-empty" class="surface phrase-empty" hidden></section>
+   <div class="phrase-workspace" id="phrase-workspace" hidden>
+    <button class="text-button jump-to-graph" id="jump-to-graph" type="button">查看詞組關聯圖 ↓</button>
+    <section class="surface phrase-documents" aria-labelledby="phrase-documents-title">
+     <div class="section-heading">
+      <h2 id="phrase-documents-title"><span class="section-icon" aria-hidden="true">▤</span>命中文本</h2>
+      <span id="phrase-document-count" class="subtle"></span>
+     </div>
+     <div id="phrase-documents"></div>
+     <button class="outline-button" id="more-phrase-documents" type="button" hidden>顯示更多文本</button>
+    </section>
+    <section class="surface phrase-network" aria-labelledby="phrase-graph-title">
+     <div class="section-heading">
+      <h2 id="phrase-graph-title" tabindex="-1"><span class="section-icon" aria-hidden="true">◎</span>詞組關聯圖</h2>
+      <span id="graph-instructions" class="subtle">點節點換詞，點連線筆數看原文</span>
+     </div>
+     <div id="phrase-graph"></div>
+     <div id="phrase-directions"></div>
+     <section id="phrase-evidence" class="phrase-evidence" aria-labelledby="phrase-evidence-title" hidden>
+      <div class="section-heading">
+       <h3 id="phrase-evidence-title" tabindex="-1">共現證據</h3>
+       <button class="text-button" id="close-phrase-evidence" type="button">收起證據</button>
+      </div>
+      <p class="subtle" id="phrase-evidence-status" role="status"></p>
+      <div id="phrase-evidence-documents"></div>
+      <button class="outline-button" id="more-phrase-evidence" type="button" hidden>顯示更多證據</button>
+     </section>
+    </section>
+    <div class="phrase-aside">
+     <details class="surface phrase-statistics">
+      <summary id="phrase-statistics-title">詞組擷取指標</summary>
+      <p class="subtle">這些指標描述詞組本身。關聯圖依文本共現的 Jaccard 相似度排序。</p>
+      <div id="phrase-statistics"></div>
+      <details class="statistics-notes">
+       <summary>指標怎麼算</summary>
+       <p>PMI 取所有切法中最小的互資訊。左右邊界熵衡量詞組前後字的多樣性。領域 IDF 用詞組出現的領域數計算。</p>
+       <p>品質分數沿用 PAT-tree 候選擷取公式。通過候選條件的詞組才有分數，數值可大於 1。</p>
+      </details>
+     </details>
+     <section class="surface phrase-contexts" aria-labelledby="phrase-contexts-title">
+      <h2 id="phrase-contexts-title"><span class="section-icon" aria-hidden="true">⌕</span>常見上下文</h2>
+      <div id="phrase-contexts"></div>
+     </section>
+    </div>
+   </div>
+  </div>
+  <section class="surface search-guide" aria-labelledby="phrase-guide-title">
+   <h2 id="phrase-guide-title">如何探索詞組</h2>
+   <p><strong>看詞組摘要</strong><span>查看精確字串命中次數與分布。</span></p>
+   <p><strong>查共同文本</strong><span>從連線查看兩詞各自在同份文本中的位置。</span></p>
+   <p><strong>連回法律依據</strong><span>閱讀條文全文、版本資訊與官方來源。</span></p>
+  </section>
  </section>
-
-
- </div>
+ <section id="page-research" class="page" hidden>
+  <div class="search-hero research-hero">
+   <div>
+    <h1>研究結果</h1>
+    <p>用同一份法條語料比較四種檢索方法，從整體指標查到每一題的排名變化。</p>
+   </div>
+  </div>
+  <div id="research-status" role="status"></div>
+  <div id="research-content" hidden>
+   <div class="filter-row research-filters">
+    <label>評估題集 <select id="research-dataset"></select></label>
+    <label>題目領域 <select id="research-domain"></select></label>
+    <label>比較目標 <select id="research-metric">
+     <option value="nDCG@10">把更相關的條文排前面</option>
+     <option value="MRR@10">較快找到第一筆相關條文</option>
+     <option value="Recall@5">前五筆找回更多相關條文</option>
+    </select></label>
+   </div>
+   <p id="research-scope" class="subtle"></p>
+   <div class="research-overview">
+    <section class="surface" aria-labelledby="research-chart-title">
+     <h2 id="research-chart-title">方法比較</h2>
+     <div id="research-bars"></div>
+    </section>
+    <section class="surface" aria-labelledby="research-metrics-title">
+     <h2 id="research-metrics-title">整體指標</h2>
+     <div class="research-table-scroll" id="research-metrics"></div>
+    </section>
+   </div>
+   <section class="surface research-cases" aria-labelledby="research-cases-title">
+    <div class="section-heading"><h2 id="research-cases-title">逐題排名對照</h2>
+     <button type="button" class="text-button" id="research-run-case" aria-describedby="research-replay-note">用相同條件搜尋 ↗</button>
+    </div>
+    <div class="research-case-controls">
+     <label>基準方法 <select id="research-base"></select></label>
+     <label>比較方法 <select id="research-against"></select></label>
+     <label>題目順序 <select id="research-order">
+      <option value="id">依題號</option><option value="gain">進步較多優先</option><option value="loss">退步較多優先</option>
+     </select></label>
+     <label class="research-case-picker">查看題目 <select id="research-case"></select></label>
+    </div>
+    <p id="research-replay-note" class="subtle"></p>
+    <div id="research-case-results"></div>
+   </section>
+   <details class="surface research-lab" id="bm25-lab">
+    <summary id="bm25-lab-title">BM25 公式實驗</summary>
+    <div class="section-heading"><p class="subtle">本實驗使用獨立設定，不隨頁首的題集、領域或比較目標切換。</p>
+     <a class="text-button" id="bm25-lab-download" href="/research/bm25-results" download="lawexplore-bm25-experiments.json" hidden>下載實驗結果 ↓</a>
+    </div>
+    <p id="bm25-lab-status" role="status">正在讀取實驗設定…</p>
+    <div id="bm25-lab-content" hidden>
+     <div class="lab-controls">
+      <label>要調整的參數 <select id="bm25-experiment">
+       <option value="expansion">口語擴充權重 λ</option>
+       <option value="length">長度正規化 b</option>
+      </select></label>
+      <label class="lab-range"><span id="bm25-parameter-label">擴充權重 λ</span>
+       <input id="bm25-parameter" type="range" min="0" step="1" aria-describedby="bm25-formula">
+       <output for="bm25-parameter" id="bm25-value"></output>
+      </label>
+     </div>
+     <p class="subtle lab-formula" id="bm25-formula"></p>
+     <div class="lab-grid">
+     <div class="lab-summary">
+      <div class="section-heading"><h3>整批題目</h3><span class="subtle" id="bm25-eval-scope"></span></div>
+      <div id="bm25-metrics" class="research-table-scroll" tabindex="0" role="region" aria-label="參數評估表"></div>
+      <p class="subtle" id="bm25-coverage-note"></p>
+     </div>
+     <div class="lab-live">
+      <h3>用一句問題看分數與排名</h3>
+      <div id="bm25-examples" class="examples" aria-label="實驗案例"></div>
+      <form id="bm25-form" class="search-box">
+       <label class="sr-only" for="bm25-query">實驗問題</label>
+       <span class="search-icon" aria-hidden="true"></span>
+       <input id="bm25-query" maxlength="200" required>
+       <button class="primary" type="submit">重排名</button>
+      </form>
+      <div id="bm25-live-status" role="status"></div>
+      <div id="bm25-live-results"></div>
+     </div>
+     </div>
+    </div>
+   </details>
+   <section class="surface research-methodology" aria-labelledby="research-method-title">
+    <h2 id="research-method-title">評估方法與限制</h2>
+    <div class="research-notes">
+     <div><h3>同一批候選條文</h3><p>四種方法都檢索同一語料，不限領域，取各自前十名後合併去重。標註以直接相關、背景相關及無關分三級。</p></div>
+     <div><h3>保留題與標註來源</h3><p>保留題在跑四種排名前已固定，其中一題改寫自 LawFactsQA-TW 的人工標註資料。專案新增判分為 AI 輔助初審。</p></div>
+     <div><h3>結果的使用範圍</h3><p>召回率以目前已標註的相關條文為分母。題量小的領域適合看案例，選擇預設方法仍需更多題目與人工複核。</p></div>
+    </div>
+    <p class="research-links"><a href="/docs/E_EVALUATION.md" target="_blank" rel="noopener">評估與重跑說明 ↗</a>
+     <a href="https://huggingface.co/intfloat/multilingual-e5-small" target="_blank" rel="noopener noreferrer">E5 模型卡 ↗</a>
+     <a href="https://github.com/NCHU-NLP-Lab/LawFactsQA-TW" target="_blank" rel="noopener noreferrer">LawFactsQA-TW ↗</a></p>
+   </section>
+  </div>
+ </section>
 </main>
-<dialog id="document-dialog"><div class="dialog-top"><span class="eyebrow">原文</span><button id="close-dialog" aria-label="關閉原文">✕</button></div><div id="document-content"></div></dialog>
-<script src="/app.js" defer></script></body></html>
+
+<dialog id="document-dialog" aria-labelledby="document-dialog-title">
+ <div class="dialog-top">
+  <span class="eyebrow" id="document-dialog-title">完整原文</span>
+  <button id="close-dialog" type="button" aria-label="關閉原文">×</button>
+ </div>
+ <div id="document-content"></div>
+</dialog>
+</body>
+</html>

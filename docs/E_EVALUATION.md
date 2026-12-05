@@ -2,6 +2,41 @@
 
 負責：E（道路交通管理處罰條例）。改動：`src/evaluation/metrics.py`、`data/annotations/E.csv`、新增 `tests/test_evaluation.py` 與本文件。
 
+## 研究頁的四法比較
+
+2026 年 11 月 29 日擴充後，在 483 筆語料上使用同一批 86 題重跑四法。沿用全文一致的原判分，改版條文採複核結果。開發題的前十名聯集已標註 1,315 / 1,472 組，保留題已標註 287 / 328 組。研究頁會標示待標註候選與暫估分數，未標暫以 0 計。
+
+研究頁採用 `data/research/retrieval-report.json`。固定語料、原句、全領域與前十名深度，並記錄方法版本及題目文字的指紋。E5 使用 [multilingual-e5-small](https://huggingface.co/intfloat/multilingual-e5-small) 的 [ONNX 量化版本](https://huggingface.co/Xenova/multilingual-e5-small/tree/761b726dd34fb83930e26aab4e9ac3899aa1fa78)。查詢用 `query:`，條文片段用 `passage:`，每段最多 360 字元、步幅 288，模型上限 512 token。依注意力遮罩平均後做 L2 正規化，每份文件取最高的片段相似度。
+
+| 467 筆語料時的題集 | 題數 | 前十名聯集 | 補標 |
+|---|---:|---:|---:|
+| 開發與展示題 | 70 | 1,463 組 | 在原有人工與三法聯集標註上補 366 組 |
+| 保留題 | 16 | 331 組 | 在先寫下的相關條文上補 308 組 |
+
+`data/research/holdout.json` 先固定題目與初始相關條文，再跑方法排名，包含 15 題專案自擬題及 1 題改寫自 [LawFactsQA-TW 人工標註第 35 題](https://github.com/NCHU-NLP-Lab/LawFactsQA-TW/blob/main/data/LawFact_QA_HumanLabeled.json)。外部來源快照的 Git blob 為 `45b537020558f901c30a035e3fcf544cbc3d0962`，第 35 題依本地條文重新標註。補標存放在 `data/research/semantic_pool.csv`，屬 AI 輔助初審。
+
+在已啟用 E5 的虛擬環境重跑：
+
+```powershell
+.\.venv\Scripts\python.exe -X utf8 -m src.evaluation.research rank
+.\.venv\Scripts\python.exe -X utf8 -m src.phrase_mining.benchmark --repeats 10 --build-repeats 3 --per-group 10 --out results/research/phrase-benchmark
+.\.venv\Scripts\python.exe -X utf8 -m src.evaluation.research report --allow-unjudged
+```
+
+`rank` 匯出四法排名及缺判分的候選至 `results/research/`。`report` 會驗證語料、方法、題目及候選覆蓋，再寫出研究頁使用的快照。若換模型或改方法導致候選變動，先判分新增候選，再產生快照。保留題用於觀察本次方法在未參與調整的題目上的表現。樣本小且判分仍需複核，正式報告應交代涵蓋範圍與來源。
+
+## BM25 公式實驗
+
+研究頁內的「BM25 公式實驗」一次只改一項。第一項固定 `b=0.75`，讓原句 BM25 分數加上 `λ × 新增詞元貢獻`。新增詞元來自口語擴充且原句中沒有出現。第二項只用原句，將 BM25 的長度因子改成所選 b 對應的 `1 − b + b × 文件詞元數 / 平均文件詞元數`。兩項皆固定 `k₁=1.5`、同一份語料及原本的單字元和雙字元切分。
+
+以既有 70 題開發與展示題評估，另外列出確實新增詞元的 44 題。前十名評分沿用四法研究頁的判分，未標註文件以 0 計，因此表格同時列出標註覆蓋。這輪探索未使用保留題。現行的 `λ=1` 與 `b=0.75` 在各自試驗拿到最高 nDCG@10，實驗設定由研究頁選取。
+
+```powershell
+python -X utf8 -m src.evaluation.bm25_experiments --export-unjudged
+```
+
+指令重寫 `data/research/bm25-experiments.json`，並可匯出其前十名聯集中的未判分候選至 `results/research/bm25-unjudged.csv`。匯出的內容供下輪人工補標。
+
 ## 怎麼重跑
 
 在專案根目錄執行。結果寫到 `results/eval/<name>/`（`results/` 不進 Git，要保留的結果請另存）。
@@ -22,6 +57,43 @@ python -X utf8 -m src.evaluation.metrics compare results/eval/before/run.json re
 ```
 
 每次 `run` 產生：`run.json`（排名，即時跑才有）、`summary.json`、`per_query.csv`、`report.md`。`compare` 產生 `compare.json`、`per_query_delta.csv`、`report.md`。
+
+## 重跑三種檢索基準
+
+以下使用同一批 A～E 題目與標註，均取前 10 名、全領域。每份即時排名包含方法版本及各題實際加入的法律詞。
+
+```powershell
+python -X utf8 -m src.evaluation.metrics run --method character_bigram_bm25_baseline --name bm25
+python -X utf8 -m src.evaluation.metrics run --method mapping_expansion_bm25 --name bm25-expanded
+python -X utf8 -m src.evaluation.metrics run --method character_bigram_tfidf_cosine --name tfidf
+python -X utf8 -m src.evaluation.metrics compare results/eval/bm25/run.json results/eval/bm25-expanded/run.json
+python -X utf8 -m src.evaluation.metrics compare results/eval/bm25/run.json results/eval/tfidf/run.json
+```
+
+變更前後的排名與案例保存在工作區的 `results/retrieval-baseline/before/` 和 `results/retrieval-baseline/after/`。要分享歷史排名，需另外交付 `run.json`，因為 `results/` 不進 Git。
+
+## 三法基準的前十名聯集補標
+
+以三種基準在全領域的前十名建立聯集，每題按文件 ID 去重。現有 70 道開發與展示題共有 1,092 組候選，其中 138 組已有判分。剩餘 954 組放在 `data/annotations/retrieval_pool.csv`。A～E 工作表中共 159 筆原標註全數保留，包含未進入這次聯集的 21 筆。
+
+補標為 AI 輔助初審，含直接相關 11 筆、背景相關 81 筆、不相關 862 筆。判斷依據是問題要求、收錄條文的適用對象及全文內容。文件 ID 可連回語料原文。正式評估前宜請組員複核初審，優先檢查跨領域、標為背景和前十名邊界的候選，再加入未參與調整的新題。
+
+在 `run` 或 `compare` 加 `--pooled` 即可納入補標，也可使用既有排名重算：
+
+```powershell
+python -X utf8 -m src.evaluation.metrics run --pooled --run results/eval/bm25/run.json --name bm25-pooled
+python -X utf8 -m src.evaluation.metrics compare --pooled results/eval/bm25/run.json results/eval/bm25-expanded/run.json --name pooled-bm25-vs-expanded
+```
+
+三種已納入聯集的方法，其前十名標註覆蓋率皆為 100%。這個覆蓋率以本次聯集為範圍。Recall 的分母仍是已知相關條文，聯集外可能另有未發現的相關條文。比較新方法時應將其候選加入同一個評估池後，再以相同標註計分。
+
+| 方法 | MRR@10 | Recall@5 | nDCG@10 |
+|---|---:|---:|---:|
+| 原始 BM25 | 0.7937 | 0.5782 | 0.7024 |
+| BM25＋口語擴充 | 0.8850 | 0.7261 | 0.8050 |
+| TF-IDF＋餘弦相似度 | 0.7391 | 0.5581 | 0.6521 |
+
+以 nDCG@10 比較口語擴充與原始 BM25，70 題有 31 題進步、6 題退步、33 題持平。完整輸出在工作區的 `results/retrieval-baseline/pooled/`。
 
 ## 給 C 的交件格式
 
@@ -51,12 +123,12 @@ python -X utf8 -m src.evaluation.metrics compare results/local/C_baseline_run.js
 | 0 不相關 | 標了也不算分 | 只在需要特別排除時才標 |
 
 - 每題至少一筆分數大於 0，否則程式直接報錯，不會靜默略過。
-- **沒標註的文件一律算 0。** 報告附上「前 10 名有標註的比例」（judged@10）。目前約 13%，所以分數是保守的下限。
+- **沒標註的文件計為 0。** 報告附上「前 10 名有標註的比例」（judged@10）。前十名聯集的補標以 `--pooled` 啟用。
 - 判分只看條文文字是否回答問題，不判斷個案在法律上會不會成立。理由寫在 `evidence`。
 - MRR@10 和 Recall@5 把 1、2 分都當成相關；nDCG@10 用增益 2^分數−1，所以 2 分的權重是 1 分的 3 倍。
 - 比較兩版用配對 sign-flip 檢定（16 題以內精確列舉）和 bootstrap 95% 信賴區間，固定亂數種子 13，重跑得到一樣的數字。
 
-## 目前結果（開發題，不是正式評估）
+## 歷史結果（E 交付時的開發題）
 
 語料 `official_rental_20261114_v3`，方法 `character_bigram_bm25_baseline`（k1=1.5、b=0.75），不限領域，取前 10 名。
 
@@ -74,7 +146,9 @@ python -X utf8 -m src.evaluation.metrics compare results/local/C_baseline_run.js
 
 **E_Q_01「騎機車闖紅燈被照相，會罰多少錢？」：第 1 名正確（第 53 條），但 Recall@5 只有 0.33。** 第 53 條寫的是「汽車駕駛人」，要靠第 3 條的「汽車（包括機車）」才知道機車也適用。這說明除了排名，系統還需要把定義條文推薦給使用者，正好是詞組探索可以補的地方。
 
-## 使用者研究規格（交給 A 串接）
+## 使用者研究提案（待確認後串接）
+
+下列兩種介面、任務與事件欄位是研究提案。現有網站可以手動切換和比較搜尋方法。現有 `POST /events` 是簡版記錄介面，預設關閉，接正式預試前需對齊下列欄位。
 
 設計：受試者內 A/B，每人兩種介面都用。`variant=bm25` 只有搜尋框和結果；`variant=full` 加上詞組推薦和詞組探索。任務順序與介面順序用拉丁方格平衡，避免學習效應。每人 4 題，每題限時 5 分鐘。
 
@@ -102,6 +176,6 @@ python -X utf8 -m src.evaluation.metrics compare results/local/C_baseline_run.js
 
 ## 限制與待辦
 
-- 目前 34 題都是開發與展示題，標註者也是出題者，報告要標明。正式評估要等 LawFactsQA-TW 匯入並確認 ID 對應。
-- judged@10 偏低。分數會低估系統，比較兩版時，影響取決於兩版各自排出多少未標註文件。正式評估前可以把兩版前 10 名的聯集拿去補標（pooling）。
+- E 交付時的 34 題、三法聯集及目前四法研究快照使用不同判分範圍，引用時請註明題集與範圍。
+- 四法研究快照的前十名聯集已補齊。找回率仍只涵蓋已知相關條文，保留題與新增標註仍待人工複核。
 - E.csv 的原文核對是 `snapshot_only`，尚未逐條比對官方網頁。

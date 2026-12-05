@@ -6,7 +6,7 @@
 
 `data/processed/official/corpus.jsonl` 是網站搜尋的資料。一行是一條法條或一點契約規範，包含全文、官方來源和文件 ID。網站直接讀這份檔案，由 `python manage.py build` 重建。
 
-`data/annotations/A.csv` 到 `E.csv` 是工作表，放原文核對、詞組、口語對照、搜尋題和相關性標註。用 `doc_id` 找回引用的原文，用 `corpus_id` 確認一起使用的是同一版資料。新增網站可搜尋的法條時，由 A 更新來源並重建語料。若要接入口語對照，由 C 在搜尋模組實作。
+`data/annotations/A.csv` 到 `E.csv` 是工作表，放原文核對、詞組、口語對照、搜尋題和相關性標註。用 `doc_id` 找回引用的原文，用 `corpus_id` 確認一起使用的是同一版資料。新增法條時由 A 更新來源並重建語料。搜尋選擇「BM25＋口語擴充」時會使用同版本工作表的對照詞及租賃修繕情境規則。
 
 ## CSV 怎麼填
 
@@ -31,19 +31,44 @@ kind,id,corpus_id,doc_id,query_id,text,target,label,evidence,source_url,author
 | 路徑 | 要傳什麼 | 會拿到什麼 |
 |---|---|---|
 | GET `/health`、`/meta`、`/team` | 無 | 狀態、版本或角色資料 |
-| GET `/search` | `query`、`corpus_id`，可選 `top_k`、`domain` | `results` 搜尋結果和 `suggestions` 推薦 |
-| GET `/suggest` | `query`、`corpus_id` | 推薦詞、理由和來源文件 ID |
-| GET `/phrases/{term}` | 詞組放在路徑，另傳 `corpus_id`，可選 `evidence=1` | 總次數、命中文本數、位置、上下文和共現詞組 |
+| GET `/research/results` | 無 | 固定評估快照，含四種方法、題集、逐題排名與語料版號 |
+| GET `/research/bm25-results` | 無 | λ 與 b 實驗的分數、題數與前十名標註覆蓋 |
+| GET `/research/bm25` | `corpus_id`、`query`、`experiment`（`expansion` 或 `length`）及該實驗的 `value` | 在全領域算兩個設定的前十名聯集及每筆文件的排名與分數拆解 |
+| GET `/search` | `query`、`corpus_id`，可選 `top_k`、`domain`、可重複傳入的 `term`，可用 `method` 或既有的 `expand=1` 擇一選方法 | 搜尋結果、推薦詞、實際加入的詞與方法版本 |
+| GET `/search/compare` | `query`、`corpus_id`，可選 `top_k`、`domain`、可重複傳入的 `term` | `methods` 陣列，每項與對該方法單獨呼叫 `/search` 的回應相同 |
+| GET `/suggest` | `query`、`corpus_id`，可用 `method` 或 `expand=1` 擇一選方法 | 推薦詞、理由和來源文件 ID |
+| GET `/phrases/{term}` | 詞組放在路徑，另傳 `corpus_id`，可選 `evidence=1` 或 `profile=1` | 總次數、命中文本數、位置、上下文和共現詞組。選用剖面時另提供摘要與統計 |
 | GET `/documents/{id}` | 文件 ID 放在路徑，另傳 `corpus_id` | 原文和官方來源 |
+| GET `/phrases/{term}?candidate=…` | 詞組、候選詞 `candidate` 和 `corpus_id` | 指定詞對的 `related_terms` 和證據，無共現時為空陣列 |
 
-`query` 和 `term` 長度是 1～200 字。`top_k` 預設 5，範圍是 1～20。輸入不合法回 400，找不到指定語料或文件回 404，搜尋無命中回 200 和空結果。錯誤訊息在 `error.message`。
+`query` 和詞組路徑長度是 1～200 字。搜尋的 `term` 參數最多 8 個，每個 1～40 字。`top_k` 預設 5，範圍是 1～20。輸入不合法回 400，找不到指定語料或文件回 404，搜尋無命中回 200 和空結果。錯誤訊息在 `error.message`。
+
+搜尋回應保留原句 `query`。使用者加入的詞組在 `refinement_terms`，方法額外加入的詞在 `expanded_terms`。比較時每種方法都使用相同的原句與使用者詞組。每筆結果的 `snippet` 是原文摘錄，`snippet_matches` 以 Unicode code point 記錄摘錄內的起訖位置，`end` 指最後一個字元之後的位置。兩端的截斷旗標提供給介面顯示省略號。
+
+`GET /meta` 的 `search_methods` 列出可用的 ID。四種方法共用語料和領域篩選，前三種共用字元切分。缺少模型或有效索引時，`semantic_status` 提供原因，明確指定語意檢索會回 503。
+
+| 方法 ID | 排序方式 |
+|---|---|
+| `character_bigram_bm25_baseline` | 原始 BM25，`/search` 預設 |
+| `mapping_expansion_bm25` | 對照詞加入原查詢後交給同一個 BM25，對應舊有的 `expand=1` |
+| `character_bigram_tfidf_cosine` | 原始詞頻乘上平滑 IDF `1 + ln((N + 1) / (df + 1))`，查詢與文件向量做 L2 正規化後比較餘弦相似度 |
+| `multilingual_e5_small` | 以本機 E5 建立查詢和條文片段的向量，取各文件片段中最高的餘弦相似度 |
+
+比較時用文件 ID 對照名次。BM25 與 TF-IDF 的分數尺度各有所指，畫面可各自顯示分數並用資料集的排名指標比較整體表現。`method_version` 隨排名一起輸出，口語擴充的版本另包含對照表及情境規則的指紋。
+
+租賃修繕規則放在 `config/retrieval.json`。查詢同時包含租賃情境詞及修繕情境詞，且領域為租賃或未指定時，加入原句尚未包含的「修繕」「出租人」「租賃物」。這些詞可在民法第 429、430 條找到，仍由 BM25 一起評分所有候選文本。
 
 - **B** 參照 `reference.py` 的 `lookup(phrase)`。輸出 `frequency` 總次數、`df` 命中文本數，以及 `documents` 內每份文件的 `doc_id`、`tf` 和 `positions`。位置從 0 開始，用 Unicode code point 計算，`end` 指命中後的第一個位置。可重疊，單次命中不能跨文件。前端用 `Array.from` 轉換字元位置。
 - **C** 維持 `search(query, top_k, domain)`，交回按排名排好的 `doc_id` 與 `score`。現有 BM25 用單字元和雙字元組合，`k1=1.5`、`b=0.75`，同分以文件 ID 排序。推薦包含 `phrase`、`reason` 和 `source_doc_ids`。
 - **D** 的共現分數是「兩詞都出現的文件數 ÷ 至少出現其中一詞的文件數」。傳 `evidence=1` 時，`related_terms` 每項會加上 `cooccurrence_doc_ids` 和 `evidence`。每份證據有文件資訊和兩個詞各自的 `positions`、`contexts`。這些片段以原文為準，前端可用 `doc_id` 開啟全文。
 
-交付的 [D 組範例](../handoff/D/examples.json) 每例只指定一個候選詞，也包含 Python 模組的領域篩選例子。網站 API 目前從種子詞排序，最多回傳 5 組，按全語料計算。範例的 `index_id` 記錄製作當時的版本。Git 轉換換行格式時，索引 ID 可能不同，前端應從 `/meta` 取得目前使用的版本。
 - **A** 從 API 拿排名、全文和上下文。共用服務在 `src/services.py` 組裝這些模組，B、C 或 D 改回傳格式前先和 A 對一下。
+
+詞組探索頁使用 `profile=1`，從種子詞用文件 Jaccard 排出最多 7 組共現詞，開啟連線時用 `candidate` 載入兩詞的原文片段。未選用剖面時仍回傳最多 5 組共現。[D 組範例](../handoff/D/examples.json) 也包含 Python 模組的領域篩選。
+
+詞組剖面的 `article_count` 和 `contract_rule_count` 分別計數命中的法條與契約規範，兩者加總等於 `df`。`common_contexts` 使用緊接詞組前方或後方的兩個中文字，按重複出現次數排序。零命中時，`nearby_phrases` 提供有逐字命中的口語對照或相近字串。
+
+`statistics` 沿用 B 組計算方式。PMI 取所有切法的最小互資訊，邊界熵分別計算前後字元，領域 IDF 用詞組出現的領域數。品質分數取自全語料候選擷取結果，未進入候選表時為 `null`。B 的自動候選詞可用 `python -X utf8 -m src.phrase_mining.candidates --top 50` 離線匯出。
 
 ## 怎麼做評估
 
@@ -53,7 +78,7 @@ E 的 `evaluate(runs, qrels)` 需要兩份資料。`runs` 是「問題 ID → �
 - `Recall@5` 看前 5 名找回多少已標相關的文本。
 - `nDCG@10` 同時考慮前 10 名的順序和 0～2 的相關程度。
 
-目前的評估程式把缺少排名的題目計為 0，未標文件視為 0。報告時記下這項限制、使用的語料版本、方法和參數。目前的 25 題供開發及演練。正式評估先確認原始資料欄位與 ID，另存自己使用的語料與結果。預定的外部資料來源是 [LawFactsQA-TW](https://github.com/NCHU-NLP-Lab/LawFactsQA-TW)，目前尚未匯入。
+原始評估指令把缺少排名或判分的項目計為 0。研究頁使用 A～E 的 70 題開發與展示題，以及先固定的 16 題保留題，並驗證四種方法的前十名都已標註。其中一題改寫自 [LawFactsQA-TW](https://github.com/NCHU-NLP-Lab/LawFactsQA-TW) 的人工標註問答，依本地語料重新對齊。重跑流程和限制見[評估說明](E_EVALUATION.md)。
 
 研究用的 A/B 介面仍待實作，`POST /events` 預設關閉。E 設計任務與事件，A 串接。事件必填 `event`、`session_id`、`task_id`、`variant`、`corpus_id`、`index_id`，姓名和查詢全文不放入事件。啟用後寫到 `results/local/events.jsonl`。
 
@@ -72,10 +97,10 @@ E 的 `evaluate(runs, qrels)` 需要兩份資料。`runs` 是「問題 ID → �
 
 ## 語料來源和更新
 
-目前 467 筆，包括 434 條法條和 33 項住宅租賃契約規範。法條分布是租賃 67、勞動 98、消費 77、個資 65、交通 127。租賃法條是民法租賃整節及《租賃住宅市場發展及管理條例》第 1～16 條。法規 XML 快照於 2026-11-14 臺灣時間擷取。 [全國法規資料庫開放資料](https://data.gov.tw/dataset/18289)
+目前有 483 筆官方文本，包括 449 條法律與法規命令、33 點住宅租賃契約規範及 1 筆內政部仲介報酬規定。按領域計算為租賃 108、勞動 105、消費 79、個資 59、交通 132。2026 年 11 月 28 日下載法律與命令快照，個資法另按官方施行註記對照歷史版本。各來源的網址、擷取時間與雜湊收錄於 `data/seed/source_manifest.json`。 [法律資料檔](https://data.gov.tw/dataset/18289) · [命令資料檔](https://data.gov.tw/dataset/18290)
 
 契約規範使用內政部 114 年 4 月 18 日公告版，擷取 PDF 第 1～7 頁正文並整理排版空白。來源、版本及檔案雜湊記在 `data/seed/source_manifest.json`。 [開放資料集](https://data.gov.tw/dataset/178758) · [公告全文](https://www.ey.gov.tw/File/43BC094940995CFC?A=C)
 
-要補法條時，A 先用法規名稱和條號確認是否已收錄，再核對官方版本。如果附帶的 XML 子集已有該條，只需調整 `config/scope.json` 的 `articles`，再跑 `python manage.py build`。如果子集缺少該條，且官方完整法律 XML 有收錄，先準備 `data/raw/official/laws.xml` 和 `laws.manifest.json`。本機沒有快照時可執行 `python manage.py download`。調整範圍後跑 `python manage.py build --extract-full`，重新擷取條文與更新來源紀錄。官方公告 PDF 等其他格式由 A 先整理來源與匯入方式。
+新增文本前，用法規名稱和條號確認收錄範圍及施行版本。將所選條文從對應的官方來源寫入子集，再更新 `config/scope.json` 和來源雜湊。發布版的子集同時使用法律、命令與歷史版本，使用 `python manage.py build` 從已附帶的資料重建。官方 PDF 各有獨立的原檔與文字 SHA-256。
 
 語料內容有變動時，先在 `config/project.json` 設定新的 `corpus_id`。重建後核對原本引用的條文有沒有改版或移除，確認後同步更新各 CSV 的 `corpus_id` 和受影響的標註。跑 `python manage.py check`，再重啟網站搜尋新條文。兩個版本的資料可透過 Git 保留。

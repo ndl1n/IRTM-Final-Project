@@ -2,6 +2,8 @@
 
 負責：B　｜　領域：勞動（勞動基準法 98 條）　｜　語料：`official_rental_20261114_v3`（467 份文件、78,954 字）
 
+本文件保存 467 筆語料的實驗紀錄。現行語料的效能摘要收錄在 `data/research/retrieval-report.json` 的 `phrase_benchmark` 欄位。
+
 B 完成了四項工作：
 
 1. **PAT-tree 索引**（第 3、4 節）：網站「詞組探索」查詞改用 PAT-tree，結果與逐份掃描逐筆相同。
