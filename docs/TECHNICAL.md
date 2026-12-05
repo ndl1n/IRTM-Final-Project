@@ -64,7 +64,7 @@ kind,id,corpus_id,doc_id,query_id,text,target,label,evidence,source_url,author
 
 - **A** 從 API 拿排名、全文和上下文。共用服務在 `src/services.py` 組裝這些模組，B、C 或 D 改回傳格式前先和 A 對一下。
 
-詞組探索頁使用 `profile=1`，從種子詞用文件 Jaccard 排出最多 7 組共現詞，開啟連線時用 `candidate` 載入兩詞的原文片段。未選用剖面時仍回傳最多 5 組共現。[D 組範例](../handoff/D/examples.json) 也包含 Python 模組的領域篩選。
+詞組探索頁使用 `profile=1`，從種子詞用文件 Jaccard 排出最多 7 組共現詞，開啟連線時用 `candidate` 載入兩詞的原文片段。未選用剖面時仍回傳最多 5 組共現。可向 `/phrases/押金` 傳入 `candidate=點交` 和目前的 `corpus_id`，核對共現證據。Python 模組的 `related_terms()` 也可用 `domain="個資"` 將共現文件與分數都限定在個資領域。
 
 詞組剖面的 `article_count` 和 `contract_rule_count` 分別計數命中的法條與契約規範，兩者加總等於 `df`。`common_contexts` 使用緊接詞組前方或後方的兩個中文字，按重複出現次數排序。零命中時，`nearby_phrases` 提供有逐字命中的口語對照或相近字串。
 
