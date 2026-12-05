@@ -65,25 +65,36 @@ def build_memory_mb(documents):
 
 def phrase_groups(documents, seeds, pat, rng, per_group):
     texts = [d['text'] for d in documents]
+
     def random_substrings(length):
-        out = []
-        while len(out) < per_group:
-            text = rng.choice(texts)
-            if len(text) >= length:
-                start = rng.randrange(len(text) - length + 1)
-                out.append(text[start:start + length])
-        return out
+        eligible = [text for text in texts if len(text) >= length]
+        samples = []
+        for _ in range(per_group if eligible else 0):
+            text = rng.choice(eligible)
+            start = rng.randrange(len(text) - length + 1)
+            samples.append(text[start:start + length])
+        return samples
+
     labour = [r['phrase'] for r in mine(documents, pat, domain='勞動')][:per_group]
+    missing = [phrase for phrase in NOT_FOUND if pat.lookup(phrase)['frequency'] == 0]
+    suffix = 0
+    while len(missing) < len(NOT_FOUND):
+        phrase = f'LawExplore查無結果{suffix:04d}'
+        if pat.lookup(phrase)['frequency'] == 0:
+            missing.append(phrase)
+        suffix += 1
     return {
         'seed': list(seeds),
         'mined_labour': labour,
         'random_2char': random_substrings(2),
         'random_8char': random_substrings(8),
-        'not_found': NOT_FOUND,
+        'not_found': missing,
     }
 
 
 def run(documents, seeds, repeats=20, build_repeats=5, per_group=50, seed=20261121):
+    if not documents or not seeds or min(repeats, build_repeats, per_group) < 1:
+        raise ValueError('benchmark requires documents, seed phrases and positive sample counts')
     rng = random.Random(seed)
     scan = ReferencePhraseIndex(documents)
     build_s, pat = time_build(documents, build_repeats)
@@ -106,6 +117,8 @@ def run(documents, seeds, repeats=20, build_repeats=5, per_group=50, seed=202611
     summary = []
     for group in list(groups) + ['all']:
         sel = [r for r in rows if group == 'all' or r['group'] == group]
+        if not sel:
+            continue
         scan_avg = statistics.mean(r['scan_us'] for r in sel)
         pat_avg = statistics.mean(r['pat_tree_us'] for r in sel)
         summary.append({'group': group, 'phrases': len(sel),
@@ -198,7 +211,7 @@ def write_report(result, out_dir, corpus_id):
     lines += ['', '## 怎麼解讀', '',
               '- 逐份掃描的時間跟「語料有多大」成正比：每次都要讀完整份語料，查無結果也一樣慢。',
               '- PAT-tree 的時間跟「命中幾次」成正比：先沿著詞組的字走到節點（只走幾步），'
-              '再把底下的命中位置收集出來。查無結果時走幾步就停，不論語料多大都約 1 微秒。',
+              '再把底下的命中位置收集出來。查無結果時可在路徑中斷處停止，各語料規模的耗時見上表。',
               '- 語料變大時種子詞的命中數也變多，所以 PAT-tree 的「有命中」時間也跟著增加；'
               '但它增加的是「要回傳的結果」，掃描版增加的是「要讀的字」。',
               '- 命中很多次的短詞（例如 2 字片段）差距較小；長詞、少見詞、查無結果的差距最大。',

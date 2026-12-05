@@ -6,6 +6,8 @@ from src.corpus.validation import validate_records
 from src.corpus.parser import parse_broker_fee, parse_official, parse_rental_rules
 from src.phrase_mining.reference import ReferencePhraseIndex, positions
 from src.retrieval.bm25 import BM25Baseline
+from src.retrieval.snippets import search_excerpt
+from src.retrieval.tfidf import TFIDFCosine
 from src.evaluation.metrics import evaluate
 import json
 
@@ -82,6 +84,66 @@ class CorpusTests(unittest.TestCase):
         self.assertEqual([d['doc_id'] for d in ranked],['a','b'])
         self.assertAlmostEqual(ranked[0]['score'],math.log(1+0.5/2.5),places=5)
 
+    def test_bm25_weighted_expansion_and_length_factors(self):
+        documents = [
+            {'doc_id': 'a', 'text': 'apple pear', 'domain': 'x'},
+            {'doc_id': 'b', 'text': 'pear', 'domain': 'x'},
+            {'doc_id': 'c', 'text': 'apple banana banana banana', 'domain': 'x'},
+        ]
+        bm25 = BM25Baseline(documents)
+        self.assertEqual(bm25.search('apple', added_terms=['apple pear'], expansion_weight=0),
+                         bm25.search('apple'))
+        self.assertEqual(bm25.search('apple', added_terms=['apple pear'], expansion_weight=1),
+                         bm25.search('apple pear'))
+        rows = bm25.search('apple', added_terms=['apple pear'], expansion_weight=.5, explain=True)
+        doc_a = next(row for row in rows if row['doc_id'] == 'a')
+        self.assertAlmostEqual(doc_a['original_score'] + doc_a['weighted_expansion_score'],
+                               doc_a['score'], places=5)
+        self.assertAlmostEqual(doc_a['expansion_score'] * .5, doc_a['weighted_expansion_score'], places=5)
+        raw = bm25.search('apple', b=0, explain=True)
+        self.assertEqual([row['length_factor'] for row in raw], [1, 1])
+        self.assertAlmostEqual(raw[0]['score'], raw[1]['score'])
+        self.assertEqual(bm25.b, .75)
+
+    def test_tfidf_cosine_scores_and_ties(self):
+        docs = [
+            {'doc_id': 'c', 'text': 'common rare', 'domain': 'x'},
+            {'doc_id': 'b', 'text': 'common common', 'domain': 'y'},
+            {'doc_id': 'a', 'text': 'common', 'domain': 'x'},
+        ]
+        retriever = TFIDFCosine(docs)
+        ranked = retriever.search('ＣＯＭＭＯＮ unknown')
+        self.assertEqual([row['doc_id'] for row in ranked], ['a', 'b', 'c'])
+        self.assertEqual([row['score'] for row in ranked[:2]], [1.0, 1.0])
+        rare_idf = 1 + math.log(4 / 2)
+        self.assertAlmostEqual(ranked[2]['score'], 1 / math.sqrt(1 + rare_idf**2), places=6)
+        self.assertEqual(retriever.search('common', 1, 'y'), [ranked[1]])
+        self.assertEqual(retriever.search('unknown'), [])
+
+    def test_rental_repair_expansion_uses_context(self):
+        queries = (
+            '租屋漏水，房東一直不修怎麼辦？',
+            '租屋處天花板漏水，房東不肯修理怎麼辦？',
+            '租的房子漏水，房東拖著不修，我可以怎麼辦？',
+            '租屋處漏水，可以查哪些規定？',
+            '租屋的浴室壞了，房東一直不修怎麼辦？',
+        )
+        target_docs = {'moj_B0000001_429', 'moj_B0000001_430'}
+        for query in queries:
+            with self.subTest(query=query):
+                result = self.s.search(query, expand=True)
+                self.assertEqual(set(result['expanded_terms']), {'修繕', '出租人', '租賃物'})
+                self.assertLessEqual(target_docs, {row['doc_id'] for row in result['results']})
+        for query, domain in (
+            ('網購買到漏水的水壺，賣家一直不修怎麼辦？', None),
+            ('租屋押金可以收幾個月？', None),
+            ('租屋處漏水，可以查哪些規定？', '消費'),
+        ):
+            with self.subTest(query=query, domain=domain):
+                self.assertNotIn('修繕', self.s.search(query, domain=domain, expand=True)['expanded_terms'])
+        result = self.s.search('租屋漏水需要修繕，應該找出租人嗎？', expand=True)
+        self.assertEqual(result['expanded_terms'], ['租賃物'])
+
     def test_suggestions_and_jaccard_have_evidence(self):
         for s in self.s.search('出租人')['suggestions']:
             self.assertTrue(s['source_doc_ids'])
@@ -90,6 +152,47 @@ class CorpusTests(unittest.TestCase):
             a={d['doc_id'] for d in self.s.phrase_index.lookup('修繕')['documents']}
             b={d['doc_id'] for d in self.s.phrase_index.lookup(r['phrase'])['documents']}
             self.assertEqual(r['score'],len(a&b)/len(a|b))
+
+    def test_phrase_profile_uses_exact_corpus_statistics_and_contexts(self):
+        profile = self.s.phrase('租賃契約', profile=True)
+        reference = ReferencePhraseIndex(self.s.documents).lookup('租賃契約')
+        self.assertEqual((profile['frequency'], profile['df'], profile['length']),
+                         (reference['frequency'], reference['df'], 4))
+        self.assertEqual(sum(profile[field] for field in ('article_count', 'contract_rule_count',
+                                                         'administrative_rule_count')), profile['df'])
+        self.assertEqual(self.s.phrase('仲介業務', profile=True)['administrative_rule_count'], 1)
+        self.assertEqual(sum(profile['domain_counts'].values()), profile['df'])
+        self.assertEqual(profile['statistics']['quality_score'], self.s.phrase_scores['租賃契約'])
+        self.assertEqual([doc['tf'] for doc in profile['documents']],
+                         sorted((doc['tf'] for doc in profile['documents']), reverse=True))
+        for row in profile['common_contexts']:
+            exact = self.s.phrase_index.lookup(row['phrase'])
+            self.assertEqual((row['frequency'], row['df']), (exact['frequency'], exact['df']))
+        single = self.s.phrase('車', profile=True)
+        self.assertIsNone(single['statistics']['pmi'])
+        self.assertGreater(single['statistics']['left_entropy'], 0)
+
+    def test_phrase_profile_suggests_real_terms_for_a_literal_miss(self):
+        for term, near, reason in (
+            ('修繕義務', '修繕', 'substring'),
+            ('房東', '出租人', 'colloquial_mapping'),
+        ):
+            with self.subTest(term=term):
+                profile = self.s.phrase(term, profile=True)
+                self.assertEqual(profile['df'], 0)
+                self.assertTrue(all(value is None for value in profile['statistics'].values()))
+                self.assertEqual(profile['nearby_phrases'][0],
+                                 {'phrase': near, 'df': self.s.phrase(near)['df'], 'reason': reason})
+
+    def test_search_excerpt_finds_late_literal_matches_in_unicode(self):
+        text = '前' * 220 + '😀租賃物出租人修繕。' + '後' * 220
+        excerpt = search_excerpt(text, ['租賃', '租賃物', '出租人', '修繕'])
+        snippet = excerpt['snippet']
+        self.assertIn(snippet, text)
+        self.assertTrue(excerpt['snippet_truncated_start'])
+        self.assertTrue(excerpt['snippet_truncated_end'])
+        self.assertEqual([snippet[hit['start']:hit['end']] for hit in excerpt['snippet_matches']],
+                         ['租賃物', '出租人', '修繕'])
 
 class MetricTests(unittest.TestCase):
     def test_hand_calculated(self):

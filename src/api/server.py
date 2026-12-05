@@ -10,7 +10,13 @@ EVENT_LOCK = threading.Lock()
 
 def create_server(host='127.0.0.1', port=8765, service=None):
     service = service or LawExploreService()
-    assets = {'/': ('index.html','text/html'), '/app.js': ('app.js','text/javascript'), '/style.css': ('style.css','text/css')}
+    assets = {'/': ('index.html', 'text/html'), '/app.js': ('app.js', 'text/javascript'),
+              '/phrase-explorer.js': ('phrase-explorer.js', 'text/javascript'),
+              '/research-page.js': ('research-page.js', 'text/javascript'),
+              '/bm25-lab.js': ('bm25-lab.js', 'text/javascript'),
+              '/style.css': ('style.css', 'text/css'),
+              '/legal-search-hero.webp': ('legal-search-hero.webp', 'image/webp'),
+              '/phrase-explorer-hero.webp': ('phrase-explorer-hero.webp', 'image/webp')}
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, fmt, *args):
@@ -20,7 +26,9 @@ def create_server(host='127.0.0.1', port=8765, service=None):
         def send(self, status, payload, content_type='application/json'):
             body = json.dumps(payload, ensure_ascii=False).encode('utf-8') if content_type == 'application/json' else payload
             self.send_response(status)
-            self.send_header('Content-Type', content_type + '; charset=utf-8')
+            if content_type.startswith('text/') or content_type == 'application/json':
+                content_type += '; charset=utf-8'
+            self.send_header('Content-Type', content_type)
             self.send_header('Content-Length', str(len(body)))
             self.send_header('X-Content-Type-Options', 'nosniff')
             self.send_header('Cache-Control', 'no-store')
@@ -43,25 +51,54 @@ def create_server(host='127.0.0.1', port=8765, service=None):
                     return self.send(200, {'status':'ok', 'corpus_id':service.corpus_id})
                 if url.path == '/meta':
                     return self.send(200, service.metadata())
+                if url.path == '/research/results':
+                    report = service.root / 'data/research/retrieval-report.json'
+                    if not report.is_file():
+                        raise ServiceError(404, 'research_unavailable', '尚未產生研究結果。')
+                    return self.send(200, json.loads(report.read_text(encoding='utf-8')))
+                if url.path == '/research/bm25-results':
+                    report = service.root / 'data/research/bm25-experiments.json'
+                    if not report.is_file():
+                        raise ServiceError(404, 'research_unavailable', '尚未產生 BM25 實驗結果。')
+                    return self.send(200, json.loads(report.read_text(encoding='utf-8')))
                 if url.path == '/team':
                     return self.send(200, json.loads((service.root/'config/team.json').read_text(encoding='utf-8')))
                 params = parse_qs(url.query, keep_blank_values=True)
                 get = lambda k, default='': params.get(k, [default])[0]
-                if url.path not in ('/search','/suggest') and not url.path.startswith(('/phrases/','/documents/')):
+                if url.path not in ('/search', '/search/compare', '/suggest', '/research/bm25') and not url.path.startswith(('/phrases/','/documents/')):
                     raise ServiceError(404, 'not_found', '找不到這個路徑。')
                 service.check_corpus(get('corpus_id'))
-                if url.path == '/search':
+                if url.path == '/research/bm25':
+                    try:
+                        value = float(get('value'))
+                    except ValueError:
+                        raise ServiceError(400, 'invalid_experiment', 'BM25 參數必須是數字。')
+                    return self.send(200, service.compare_bm25_experiment(get('query'), get('experiment'), value))
+                if url.path in ('/search', '/search/compare'):
                     try:
                         top_k = int(get('top_k','5'))
                     except ValueError:
                         raise ServiceError(400, 'invalid_top_k', 'top_k 必須是整數。')
-                    return self.send(200, service.search(get('query'), top_k, get('domain') or None))
+                    query, domain = get('query'), get('domain') or None
+                    refinement_terms = params.get('term', [])
+                    if url.path == '/search/compare':
+                        if 'method' in params or 'expand' in params:
+                            raise ServiceError(400, 'conflicting_search_options', '比較會執行所有檢索方法。')
+                        return self.send(200, service.compare_search(
+                            query, top_k, domain, refinement_terms=refinement_terms))
+                    return self.send(200, service.search(
+                        query, top_k, domain, expand=get('expand') == '1',
+                        method=get('method', None), refinement_terms=refinement_terms))
                 if url.path == '/suggest':
-                    response = service.search(get('query'))
+                    response = service.search(get('query'), expand=get('expand') == '1',
+                                              method=get('method', None))
                     return self.send(200, {k:response[k] for k in ('query','corpus_id','index_id','suggestions')})
                 if url.path.startswith('/phrases/'):
                     term = unquote(url.path[len('/phrases/'):])
-                    return self.send(200, service.phrase(term, include_evidence=get('evidence') == '1'))
+                    if 'candidate' in params:
+                        return self.send(200, service.phrase_relation(term, get('candidate')))
+                    return self.send(200, service.phrase(
+                        term, include_evidence=get('evidence') == '1', profile=get('profile') == '1'))
                 return self.send(200, service.document(unquote(url.path[len('/documents/'):])) )
             except ServiceError as e:
                 self.send(e.status, {'error': {'code':e.code, 'message':e.message}})

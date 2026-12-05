@@ -1,19 +1,24 @@
-"""Project maintenance: python manage.py --help. Owners normally edit their modules only."""
-import sys
-from pathlib import Path
-ROOT=Path(__file__).resolve().parent
-
-
-import sys
-from pathlib import Path
+"""Build, check, export and package the LawExplore project."""
 import argparse
 import csv
 import hashlib
 import io
 import json
+import sys
+import urllib.request
 import xml.etree.ElementTree as ET
-from src.corpus.parser import article_key, parse_broker_fee, parse_official, parse_rental_rules, read_verified_snapshot, write_jsonl
+import zipfile
+from datetime import datetime, timezone
+from pathlib import Path
+
+from src.corpus.annotations import read_work, validate_annotations
+from src.corpus.parser import (
+    article_key, parse_broker_fee, parse_official, parse_rental_rules, read_verified_snapshot, write_jsonl,
+)
 from src.corpus.validation import validate_records
+from src.services import LawExploreService, ROOT
+
+URL = 'https://sendlaw.moj.gov.tw/PublicData/GetFile.ashx?AuData=CF&DType=RAW_XML'
 
 def command_build():
     parser = argparse.ArgumentParser()
@@ -75,7 +80,6 @@ def command_download():
         raise SystemExit('Snapshot exists; choose a new --output path.')
     with urllib.request.urlopen(URL, timeout=60) as response:
         payload = response.read()
-    import xml.etree.ElementTree as ET
     ET.fromstring(payload)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(payload)
@@ -87,13 +91,6 @@ def command_download():
     print(json.dumps(metadata, ensure_ascii=True))
 
 
-import argparse
-import json
-import sys
-from pathlib import Path
-from src.services import LawExploreService
-from src.evaluation.metrics import evaluate
-
 def command_example():
     parser=argparse.ArgumentParser()
     parser.add_argument('role',choices=list('ABCDE'))
@@ -104,20 +101,14 @@ def command_example():
     elif args.role=='B':
         result=service.phrase_index.lookup('出租人')
     elif args.role=='C':
-        result=service.search('加班工資')
+        result=service.search('網購退貨', domain='消費', expand=True)
     elif args.role=='D':
-        result=service.phrase('修繕')
+        result=service.phrase_relation('押金', '點交')
     else:
         work=read_work(ROOT/'data/annotations/A.csv')
         result={'purpose':'review_required_not_benchmark','queries':[r for r in work if r['kind']=='query'],'judgments':[r for r in work if r['kind']=='qrel']}
     print(json.dumps(result,ensure_ascii=False,indent=2))
 
-
-import csv
-import json
-import sys
-from pathlib import Path
-from src.services import LawExploreService
 
 def write_csv(path, rows, fields):
     with path.open('w',encoding='utf-8-sig',newline='') as f:
@@ -142,9 +133,6 @@ def command_export():
 
 
 
-from src.corpus.annotations import validate_annotations, read_work
-import zipfile
-
 def command_check():
     service=LawExploreService()
     print(validate_annotations(ROOT/'data/annotations',service.documents,service.corpus_id))
@@ -155,19 +143,32 @@ def command_check():
             assert all(service.by_id[d['doc_id']]['text'][p['start']:p['end']]==term for p in d['positions'])
     print('PASS: corpus, annotation references and original-text positions.')
 
+def command_semantic():
+    from src.retrieval.semantic import MODEL_DIR, SemanticE5, dependencies_available, download_model
+    if not dependencies_available():
+        raise SystemExit('Install the dependencies in requirements-semantic.txt first.')
+    service = LawExploreService()
+    directory = ROOT / MODEL_DIR
+    print('Checking pinned E5 model files...', flush=True)
+    download_model(directory)
+    print(f'Building the semantic index for {len(service.documents)} documents...', flush=True)
+    count = SemanticE5.build(directory, service.documents, service.index_id)
+    SemanticE5(directory, service.documents, service.index_id)
+    print(f'PASS: indexed {count} passages for {service.index_id}.')
+
 def command_package():
     output=ROOT/'dist/LawExplore_Starter.zip';output.parent.mkdir(exist_ok=True)
-    files=[ROOT/p for p in ['README.md','run.py','manage.py','Start-LawExplore.cmd','.gitignore']]
-    for directory in ['src','tests','frontend','config','docs','data/seed','data/processed/official','data/annotations','handoff/D']:
+    files=[ROOT/p for p in ['README.md','run.py','manage.py','Start-LawExplore.cmd','requirements-semantic.txt','.gitignore']]
+    for directory in ['src','tests','frontend','config','docs','data/seed','data/processed/official','data/annotations','data/research','handoff/D']:
         files.extend(p for p in (ROOT/directory).rglob('*') if p.is_file() and '__pycache__' not in p.parts and p.suffix!='.pyc')
     with zipfile.ZipFile(output,'w',zipfile.ZIP_DEFLATED) as z:
         for p in sorted(set(files)):z.write(p,'LawExplore/'+p.relative_to(ROOT).as_posix())
     print(str(output)+' | '+str(len(files))+' files')
 
 if __name__=='__main__':
-    commands={'build':command_build,'check':command_check,'example':command_example,'export':command_export,'download':command_download,'package':command_package}
+    commands={'build':command_build,'check':command_check,'example':command_example,'export':command_export,'download':command_download,'semantic':command_semantic,'package':command_package}
     if len(sys.argv)<2 or sys.argv[1] not in commands:
-        print('Usage: python manage.py {build|check|example A|export|download|package}')
+        print('Usage: python manage.py {build|check|example A|export|download|semantic|package}')
         raise SystemExit(0 if len(sys.argv)<2 or sys.argv[1] in ('-h','--help') else 2)
     command=sys.argv.pop(1)
     commands[command]()

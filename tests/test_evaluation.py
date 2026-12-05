@@ -45,6 +45,17 @@ class EvaluationToolTests(unittest.TestCase):
         self.assertTrue(set(qrels) <= set(queries))
         self.assertTrue(all(any(v > 0 for v in j.values()) for j in qrels.values()))
 
+    def test_pool_extends_selected_queries_and_preserves_original_labels(self):
+        queries, original = load_judgments(roles='A', splits={'demo'})
+        pooled_queries, pooled = load_judgments(roles='A', splits={'demo'}, pooled=True)
+        self.assertEqual(pooled_queries, queries)
+        self.assertEqual(pooled.keys(), original.keys())
+        for qid, judgments in original.items():
+            self.assertEqual({doc: pooled[qid][doc] for doc in judgments}, judgments)
+            self.assertGreater(len(pooled[qid]), len(judgments))
+        self.assertEqual(pooled['A_Q_01']['moi_residential_lease_required_9'], 2)
+        self.assertEqual(pooled['A_Q_01']['moj_B0000001_427'], 0)
+
 
 if __name__ == '__main__':
     unittest.main()
