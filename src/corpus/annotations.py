@@ -4,17 +4,42 @@ from pathlib import Path
 
 FIELDS=['kind','id','corpus_id','doc_id','query_id','text','target','label','evidence','source_url','author']
 KINDS={'audit','phrase','mapping','query','qrel'}
+RETRIEVAL_POOL = 'retrieval_pool.csv'
+POOL_FIELDS = ['corpus_id', 'query_id', 'doc_id', 'label', 'evidence']
+
+
+def read_retrieval_pool(path):
+    rows = []
+    seen = set()
+    with Path(path).open(encoding='utf-8-sig', newline='') as source:
+        reader = csv.DictReader(source)
+        if reader.fieldnames != POOL_FIELDS:
+            raise ValueError(f'{path}: invalid retrieval pool header')
+        for row in reader:
+            location = f'{path}:{reader.line_num}'
+            if None in row or any(not row[key] or not row[key].strip() for key in POOL_FIELDS):
+                raise ValueError(f'{location}: incomplete retrieval pool row')
+            pair = row['query_id'], row['doc_id']
+            if pair in seen or row['label'] not in ('0', '1', '2'):
+                raise ValueError(f'{location}: duplicate pair or invalid relevance label')
+            seen.add(pair)
+            rows.append(row)
+    return rows
 
 def read_work(path):
     with Path(path).open(encoding='utf-8-sig',newline='') as f:
         reader=csv.DictReader(f)
         if reader.fieldnames!=FIELDS:
             raise ValueError(f'{path}: header must match the shared {len(FIELDS)} columns')
-        rows = [row for row in reader if any(row.values())]
-        for row in rows:
+        rows = []
+        for row in reader:
+            if None in row or any(value is None for value in row.values()):
+                raise ValueError(f'{path}:{reader.line_num}: expected {len(FIELDS)} columns')
+            if not any(row.values()):
+                continue
             # Git on Windows can change line endings inside quoted CSV fields.
-            if row.get('text') is not None:
-                row['text'] = row['text'].replace('\r\n', '\n')
+            row['text'] = row['text'].replace('\r\n', '\n')
+            rows.append(row)
         return rows
 
 def validate_annotations(directory, documents, corpus_id):
@@ -51,5 +76,15 @@ def validate_annotations(directory, documents, corpus_id):
             if pair in pairs:errors.append(label+': duplicate judgment')
             pairs.add(pair)
             if r['label'] not in ('0','1','2'):errors.append(label+': relevance must be 0/1/2')
+    stats = {'rows_checked': len(rows), 'queries': len(queries), 'judgments': len(pairs)}
+    pool_path = Path(directory) / RETRIEVAL_POOL
+    if pool_path.is_file():
+        pool = read_retrieval_pool(pool_path)
+        for row in pool:
+            pair = row['query_id'], row['doc_id']
+            if (row['corpus_id'] != corpus_id or row['query_id'] not in queries
+                    or row['doc_id'] not in docs or pair in pairs):
+                errors.append(f'{pool_path.name}: invalid or previously judged pair {pair}')
+        stats['additional_pool_judgments'] = len(pool)
     if errors:raise ValueError('\n'.join(errors))
-    return {'rows_checked':len(rows),'queries':len(queries),'judgments':len(pairs)}
+    return stats

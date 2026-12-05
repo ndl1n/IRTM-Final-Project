@@ -9,9 +9,10 @@ from pathlib import Path
 import argparse
 import csv
 import hashlib
+import io
 import json
 import xml.etree.ElementTree as ET
-from src.corpus.parser import article_key, parse_official, parse_rental_rules, write_jsonl
+from src.corpus.parser import article_key, parse_broker_fee, parse_official, parse_rental_rules, read_verified_snapshot, write_jsonl
 from src.corpus.validation import validate_records
 
 def command_build():
@@ -22,10 +23,13 @@ def command_build():
     scopes = json.loads((ROOT/'config/scope.json').read_text(encoding='utf-8'))
     subset = ROOT/'data/seed/official_sample.xml'
     manifest_path = ROOT/'data/seed/source_manifest.json'
+    manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
     if args.extract_full:
+        if 'source_snapshots' in manifest:
+            raise SystemExit('This release combines official snapshots. Build it from the bundled, verified subset with python manage.py build.')
         full = ROOT/'data/raw/official/laws.xml'
-        manifest = json.loads(full.with_suffix('.manifest.json').read_text(encoding='utf-8'))
-        source = ET.parse(full).getroot()
+        download = json.loads(full.with_suffix('.manifest.json').read_text(encoding='utf-8'))
+        source = ET.fromstring(read_verified_snapshot(full, download['sha256']))
         out = ET.Element('LAWS', source.attrib)
         for scope in scopes:
             law = next(l for l in source if l.findtext('法規名稱') == scope['law_name'])
@@ -36,38 +40,31 @@ def command_build():
             for article in law.findall('./法規內容/條文'):
                 if article_key(article.findtext('條號')) in scope['articles']:
                     content.append(article)
-        subset.parent.mkdir(parents=True, exist_ok=True)
-        ET.ElementTree(out).write(subset, encoding='utf-8', xml_declaration=True)
+        subset_bytes = ET.tostring(out, encoding='utf-8', xml_declaration=True)
+        download.update({key: manifest[key] for key in ('rental_rules',) if key in manifest})
+        manifest = download
         manifest['subset_file'] = 'data/seed/official_sample.xml'
-        manifest['subset_sha256'] = hashlib.sha256(subset.read_bytes()).hexdigest()
+        manifest['subset_sha256'] = hashlib.sha256(subset_bytes).hexdigest()
         manifest['subset_method'] = 'Select config/scope.json articles; preserve article text and effective-date notes.'
         manifest['effective_status'] = 'Source snapshot; individual effective status needs human review.'
-        previous_manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
-        if 'rental_rules' in previous_manifest:
-            manifest['rental_rules'] = previous_manifest['rental_rules']
-        manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding='utf-8')
-    manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
-    if hashlib.sha256(subset.read_bytes()).hexdigest() != manifest['subset_sha256']:
-        raise ValueError('Source subset hash mismatch')
-    records = parse_official(subset, scopes, config['corpus_id'], manifest['retrieved_at'])
+    else:
+        subset_bytes = read_verified_snapshot(subset, manifest['subset_sha256'])
+    records = parse_official(io.BytesIO(subset_bytes), scopes, config['corpus_id'], manifest['retrieved_at'])
     if 'rental_rules' in manifest:
         source = manifest['rental_rules']
         records.extend(parse_rental_rules(ROOT/source['points_file'], source, config['corpus_id']))
-        records.sort(key=lambda record: record['doc_id'])
+    if 'broker_fee' in manifest:
+        source = manifest['broker_fee']
+        records.append(parse_broker_fee(ROOT/source['text_file'], source, config['corpus_id']))
+    records.sort(key=lambda record: record['doc_id'])
     validate_records(records, config['corpus_id'])
+    if args.extract_full:
+        subset.write_bytes(subset_bytes)
+        manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding='utf-8')
     output = ROOT/config['corpus_path']
     write_jsonl(output, records)
     print('Built %s verified-source records: %s' % (len(records), output))
 
-
-import argparse
-import hashlib
-import json
-import urllib.request
-from pathlib import Path
-from datetime import datetime, timezone
-
-URL = 'https://sendlaw.moj.gov.tw/PublicData/GetFile.ashx?AuData=CF&DType=RAW_XML'
 
 def command_download():
     parser = argparse.ArgumentParser()

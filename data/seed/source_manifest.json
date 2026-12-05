@@ -1,15 +1,44 @@
 {
   "landing_url": "https://data.gov.tw/dataset/18289",
   "download_url": "https://sendlaw.moj.gov.tw/PublicData/GetFile.ashx?AuData=CF&DType=RAW_XML",
-  "retrieved_at": "2026-11-13T16:07:29.394967+00:00",
-  "sha256": "7fceee6545eb788dd7f56044a6dcb6d27add5db351c8a1007d20dc5b7e0b8021",
-  "bytes": 25726787,
+  "retrieved_at": "2026-11-28T13:41:28.028467+00:00",
+  "sha256": "4a050301027b932969f5d4be263ff462fa7c6fd699e0a7f55d498514ace8c9b3",
+  "bytes": 25734897,
   "license": "政府資料開放授權條款第1版",
-  "file": "data\\raw\\official\\laws.xml",
+  "file": "data\\raw\\official\\laws-expanded.xml",
   "subset_file": "data/seed/official_sample.xml",
-  "subset_sha256": "7afecdc70c4bb9adf9808a49429acef787b51467f6de1b4d63b60eae5810d5a6",
-  "subset_method": "Select config/scope.json articles; preserve article text and effective-date notes.",
-  "effective_status": "Source snapshot; individual effective status needs human review.",
+  "subset_sha256": "c97ce4cae45595353d0c621588d1f44f0e4fecf22fa0708994d111408c52df7c",
+  "subset_method": "保留官方法律 XML 及命令 XML 所選條文全文。個資法依官方生效註記採官方歷史版本，僅合併版面折行。",
+  "effective_status": "按公開快照核對新增來源。交通原有部分尚未施行的條文另外標示。",
+  "source_snapshots": {
+    "laws": {
+      "landing_url": "https://data.gov.tw/dataset/18289",
+      "download_url": "https://sendlaw.moj.gov.tw/PublicData/GetFile.ashx?AuData=CF&DType=RAW_XML",
+      "retrieved_at": "2026-11-28T13:41:28.028467+00:00",
+      "sha256": "4a050301027b932969f5d4be263ff462fa7c6fd699e0a7f55d498514ace8c9b3",
+      "bytes": 25734897,
+      "license": "政府資料開放授權條款第1版",
+      "file": "data\\raw\\official\\laws-expanded.xml"
+    },
+    "orders": {
+      "download_url": "https://sendlaw.moj.gov.tw/PublicData/GetFile.ashx?AuData=CM&DType=XML",
+      "response_url": "https://sendlaw.moj.gov.tw/PublicData/GetFile.ashx?AuData=CM&DType=XML",
+      "sha256": "b9ee717dea8eae1aaa0bb0097af3930a5fcae86cb923989fbcab063badf9290f",
+      "bytes": 25232034,
+      "retrieved_at": "2026-11-28T13:43:09.314243+00:00",
+      "archive_member": "MingLing.xml",
+      "xml_sha256": "e5db020835758de924f8ad2b8cae8b6cd954dd640901ea12f244b36d819d8455",
+      "landing_url": "https://data.gov.tw/dataset/18290",
+      "license": "政府資料開放授權條款第1版"
+    },
+    "privacy_history": {
+      "download_url": "https://law.moj.gov.tw/LawClass/LawOldVer.aspx?pcode=I0050021",
+      "response_url": "https://law.moj.gov.tw/LawClass/LawOldVer.aspx?pcode=I0050021",
+      "sha256": "2d457c83a91927c3c9fe7c108766bf52b7ece16c7ff91b4043534a2b54d6c314",
+      "bytes": 65742,
+      "retrieved_at": "2026-11-28T13:43:04.547726+00:00"
+    }
+  },
   "rental_rules": {
     "title": "住宅租賃定型化契約應記載及不得記載事項",
     "landing_url": "https://data.gov.tw/dataset/178758",
@@ -21,5 +50,20 @@
     "points_file": "data/seed/residential_lease_rules.json",
     "points_sha256": "ff8c0d6d59c242de8650c3fadd54c9e0d91cdd7fe9145f334c2dda7ff00a30ad",
     "extraction": "PDF pages 1–7, body only. Remove page numbers, normalize layout whitespace, rejoin wrapped lines, retain headings."
-  }
+  },
+  "broker_fee": {
+    "download_url": "https://www-ws.land.ntpc.gov.tw/001/Upload/oldFile/userfiles/FH/file/%E4%BB%B2%E4%BB%8B%E6%9C%8D%E5%8B%99%E5%A0%B1%E9%85%AC%E8%A8%88%E6%94%B6%E6%A8%99%E6%BA%96.pdf",
+    "response_url": "https://www-ws.land.ntpc.gov.tw/001/Upload/oldFile/userfiles/FH/file/%E4%BB%B2%E4%BB%8B%E6%9C%8D%E5%8B%99%E5%A0%B1%E9%85%AC%E8%A8%88%E6%94%B6%E6%A8%99%E6%BA%96.pdf",
+    "sha256": "1d10378ba4f54d03ea122077d3af2b6a9f3789f6d6121c86d824eb478cf9d18a",
+    "bytes": 63548,
+    "retrieved_at": "2026-11-28T13:43:03.863399+00:00",
+    "title": "不動產仲介經紀業報酬計收標準規定",
+    "version_date": "20000719",
+    "effective_date": "20000701",
+    "effective_note": "內政部 89 年 5 月 2 日台內中地字第 8979087 號函訂定，89 年 7 月 19 日台內中地字第 8979517 號函修正。官方文件第 2 項列實施日。",
+    "text_file": "data/seed/broker-fee-standard.txt",
+    "text_sha256": "be07cad1d0cb8c039915ffdbc4f1080f5bfc7ce6a53d441946d45c5840502633",
+    "extraction": "官方 PDF 第 1 頁完整規定正文，合併視覺折行，保留二項及四款。"
+  },
+  "leave_amendment_notice": "https://gazette.nat.gov.tw/EG_FileManager/eguploadpub/eg032181/ch08/type1/gov82/num23/Eg.htm"
 }

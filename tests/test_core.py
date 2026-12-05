@@ -3,7 +3,7 @@ import math
 import unittest
 from src.services import LawExploreService, ServiceError, ROOT
 from src.corpus.validation import validate_records
-from src.corpus.parser import parse_official, parse_rental_rules
+from src.corpus.parser import parse_broker_fee, parse_official, parse_rental_rules
 from src.phrase_mining.reference import ReferencePhraseIndex, positions
 from src.retrieval.bm25 import BM25Baseline
 from src.evaluation.metrics import evaluate
@@ -20,7 +20,9 @@ class CorpusTests(unittest.TestCase):
         self.assertEqual(sum(len(s["articles"]) for s in scopes),len(parsed))
         source=manifest['rental_rules']
         rules=parse_rental_rules(ROOT/source['points_file'],source,self.s.corpus_id)
-        self.assertEqual(sorted(parsed+rules,key=lambda doc: doc['doc_id']),self.s.documents)
+        fee_source = manifest['broker_fee']
+        fee = parse_broker_fee(ROOT/fee_source['text_file'], fee_source, self.s.corpus_id)
+        self.assertEqual(sorted(parsed + rules + [fee], key=lambda doc: doc['doc_id']), self.s.documents)
         power_rule=self.s.by_id['moi_residential_lease_required_6']
         self.assertIn('當期每度平均電價',power_rule['text'])
         result=self.s.search('不得遷入戶籍',5,'租賃')
@@ -28,6 +30,16 @@ class CorpusTests(unittest.TestCase):
         self.assertGreater(len(parsed),400)
         self.assertIn("moj_B0000001_463-1",self.s.by_id)
         self.assertTrue(all(d["text"].strip() not in ("（刪除）", "(刪除)") for d in parsed))
+
+    def test_expansion_preserves_complete_official_texts_and_version_status(self):
+        fee = self.s.by_id['moi_broker_fee_standard_1']
+        self.assertEqual(fee['document_type'], 'administrative_rule')
+        self.assertEqual(len(fee['text'].splitlines()), 6)
+        self.assertIn('二、前項規定', fee['text'])
+        self.assertIn('查明後以適當方式通知當事人', self.s.by_id['moj_I0050021_12']['text'])
+        self.assertIn('moj_I0050021_27', self.s.by_id)
+        self.assertNotIn('moj_I0050021_21-1', self.s.by_id)
+        self.assertEqual(self.s.by_id['moj_K0040012_92-2']['effective_status'], 'pending')
 
     def test_tamper_duplicate_and_cross_corpus(self):
         bad=copy.deepcopy(self.s.documents);bad[0]['text']+='x'
