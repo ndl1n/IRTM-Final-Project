@@ -75,8 +75,8 @@ export function createBM25Lab({api, esc, documentTitle, showError}) {
       + '<th scope="col">nDCG@10</th><th scope="col">MRR@10</th><th scope="col">Recall@5</th>'
       + (expanded ? '<th scope="col">有擴充的 ' + snapshot.expanded_query_count + ' 題 nDCG@10</th>' : '')
       + '<th scope="col">前十名標註覆蓋</th></tr></thead><tbody>' + rows + '</tbody></table>';
-    $('#bm25-coverage-note').textContent = '探索性評估：沿用既有標註，未判分的文件以 0 計。兩個實驗合計還有 '
-      + snapshot.unjudged_union_count + ' 組候選待複核。';
+    $('#bm25-coverage-note').textContent = snapshot.unjudged_union_count
+      ? '這份參數實驗快照有缺漏判分。' : '兩項實驗所有設定的前十名均已判分。';
     updateValue();
   }
 

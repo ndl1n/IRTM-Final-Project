@@ -5,8 +5,20 @@ const metrics = {
   'nDCG@10': '衡量相關性排序，直接相關的條文排得越前分數越高。',
   'MRR@10': '取前十名第一筆相關條文的名次倒數後平均。',
   'Recall@5': '衡量前五名找回多少已標註為相關的條文。',
+  'DirectHit@5': '前五名至少找回一條已標為直接相關的條文的題目比例。',
 };
 const digits = value => value.toFixed(3);
+const percent = value => (100 * value).toFixed(1) + '%';
+const formatMetric = (metric, value) => metric === 'DirectHit@5' ? percent(value) : digits(value);
+
+function groupByDomain(cases) {
+  const groups = new Map();
+  for (const row of cases) {
+    if (!groups.has(row.domain)) groups.set(row.domain, []);
+    groups.get(row.domain).push(row);
+  }
+  return groups;
+}
 
 export function createResearchPage({api, esc, documentTitle, showError, replay}) {
   let report;
@@ -52,11 +64,14 @@ export function createResearchPage({api, esc, documentTitle, showError, replay})
     const cases = visibleCases();
     const goal = $('#research-metric').value;
     const counts = cases.length;
-    const measures = Object.entries(report.methods).map(([method, label]) => ({
-      method, label, average: Object.fromEntries(Object.keys(metrics).map(metric => [
-        metric, cases.reduce((sum, query) => sum + query.methods[method].metrics[metric], 0) / counts,
-      ])),
-    }));
+    const measures = Object.entries(report.methods).map(([method, label]) => {
+      const results = cases.map(query => query.methods[method]);
+      const ranked = results.reduce((sum, row) => sum + row.document_ids.length, 0);
+      return {label, coverage: ranked ? results.reduce((sum, row) => sum + row.judged_count, 0) / ranked : 0,
+        average: Object.fromEntries(Object.keys(metrics).map(metric => [
+          metric, results.reduce((sum, row) => sum + row.metrics[metric], 0) / counts,
+        ]))};
+    });
     const best = Math.max(...measures.map(row => row.average[goal]));
     const leaders = measures.filter(row => Math.abs(row.average[goal] - best) < 1e-12);
     const pool = cases.reduce((totals, row) => {
@@ -64,23 +79,47 @@ export function createResearchPage({api, esc, documentTitle, showError, replay})
       totals.missing += row.unjudged_document_ids?.length ?? 0;
       return totals;
     }, {size: 0, missing: 0});
-    const scope = dataset.label + ' · ' + counts + ' 題 · ' + report.document_count + ' 份語料';
+    const domain = $('#research-domain').value;
+    const scope = [dataset.label, domain, counts + ' 題', '搜尋全部 ' + report.document_count.toLocaleString('zh-TW') + ' 筆語料']
+      .filter(Boolean).join(' · ');
     $('#research-scope').textContent = scope + ' · 聯集已標註 ' + (pool.size - pool.missing) + ' / ' + pool.size + ' 組'
-      + (pool.missing ? ' · 未標註暫以 0 計' : '');
-    $('#research-bars').innerHTML = '<p class="research-leader">' + esc(goal) + (pool.missing ? ' 暫估最高 · ' : ' 最高 · ')
-      + leaders.map(row => esc(row.label)).join('、') + '</p><p class="subtle">' + metrics[goal] + '</p>'
+      + (pool.missing ? ' · 覆蓋不全' : ' · 判分覆蓋 100%');
+    $('#research-bars').innerHTML = '<p class="subtle">' + esc(goal) + ' · ' + metrics[goal] + '</p>'
       + [...measures].sort((a, b) => b.average[goal] - a.average[goal]).map(row =>
         '<div class="research-bar-row"><span>' + esc(row.label) + '</span><meter min="0" max="1" value="'
         + row.average[goal] + '" aria-label="' + esc(row.label + ' ' + goal) + '"></meter><strong>'
-        + digits(row.average[goal]) + '</strong></div>').join('');
+        + formatMetric(goal, row.average[goal]) + '</strong></div>').join('');
     $('#research-metrics').innerHTML = '<table class="research-table"><caption class="sr-only">各方法平均分數</caption>'
       + '<thead><tr><th scope="col">方法</th>' + Object.keys(metrics).map(metric =>
-        '<th scope="col">' + metric + '</th>').join('') + '</tr></thead><tbody>'
+        '<th scope="col" title="' + esc(metrics[metric]) + '">' + metric + '</th>').join('')
+      + '<th scope="col">前十名已標註</th></tr></thead><tbody>'
       + measures.map(row => '<tr><th scope="row">' + esc(row.label) + '</th>'
         + Object.keys(metrics).map(metric => {
           const emphasize = metric === goal && leaders.includes(row);
-          return '<td' + (emphasize ? ' class="research-best"' : '') + '>' + digits(row.average[metric]) + '</td>';
-        }).join('') + '</tr>').join('') + '</tbody></table>';
+          return '<td' + (emphasize ? ' class="research-best"' : '') + '>'
+            + formatMetric(metric, row.average[metric]) + '</td>';
+        }).join('') + '<td>' + percent(row.coverage) + '</td></tr>').join('') + '</tbody></table>';
+    renderDomainOverview(dataset, goal);
+  }
+
+  function renderDomainOverview(dataset, goal) {
+    const groups = groupByDomain(dataset.cases);
+    const methods = Object.entries(report.methods);
+    $('#research-domains').innerHTML = '<table class="research-table"><caption>' + esc(dataset.label)
+      + ' · ' + esc(goal) + ' · 點領域查看個別題目</caption><thead><tr><th scope="col">領域</th>'
+      + '<th scope="col">題數</th><th scope="col">語料筆數</th><th scope="col">已判定組數</th>'
+      + methods.map(([, label]) => '<th scope="col">' + esc(label) + '</th>').join('')
+      + '</tr></thead><tbody>' + [...groups].map(([domain, rows]) => {
+        const judged = rows.reduce((sum, row) => sum
+          + new Set(Object.values(row.methods).flatMap(m => m.document_ids)).size
+          - row.unjudged_document_ids.length, 0);
+        return '<tr><th scope="row"><button type="button" class="text-button" data-research-domain="'
+          + esc(domain) + '" aria-pressed="' + (domain === $('#research-domain').value) + '">'
+          + esc(domain) + '</button></th><td>' + rows.length + '</td><td>' + report.domain_counts[domain]
+          + '</td><td>' + judged + '</td>' + methods.map(([method]) => '<td>'
+            + formatMetric(goal, rows.reduce((sum, row) => sum + row.methods[method].metrics[goal], 0) / rows.length)
+            + '</td>').join('') + '</tr>';
+      }).join('') + '</tbody></table>';
   }
 
   function updateCaseChoices(reset = false) {
@@ -89,9 +128,10 @@ export function createResearchPage({api, esc, documentTitle, showError, replay})
     const goal = $('#research-metric').value;
     const cases = visibleCases();
     const delta = row => row.methods[against].metrics[goal] - row.methods[base].metrics[goal];
-    if (order !== 'id') cases.sort((a, b) => (order === 'loss' ? 1 : -1) * (delta(a) - delta(b)));
+    if (order === 'id') cases.sort((a, b) => a.id.localeCompare(b.id));
+    else cases.sort((a, b) => (order === 'loss' ? 1 : -1) * (delta(a) - delta(b)));
     const preferred = reset ? cases[0].id : $('#research-case').value;
-    options('#research-case', cases.map(row => [row.id, row.id + ' · ' + row.query]), preferred);
+    options('#research-case', cases.map(row => [row.id, row.id + ' · ' + row.domain + ' · ' + row.query]), preferred);
     renderCase();
   }
 
@@ -121,7 +161,11 @@ export function createResearchPage({api, esc, documentTitle, showError, replay})
       const title = sharedCorpus
         ? '<button type="button" class="text-button" data-doc="' + esc(id) + '">' + documentTitle(doc) + '</button>'
         : '<a href="' + esc(doc.source_url) + '" target="_blank" rel="noopener noreferrer">' + documentTitle(doc) + '</a>';
-      return '<tr><th scope="row">' + title + '</th><td>' + label + '</td><td>' + (from ?? '—')
+      const sourceRank = method => sample.methods[method].document_ids.indexOf(id) + 1 || '未進前十';
+      const sources = [base, against].includes('rrf_bm25_e5')
+        ? '<br>融合前 · 擴充 BM25 ' + sourceRank('mapping_expansion_bm25') + ' · E5 ' + sourceRank('multilingual_e5_small') : '';
+      return '<tr><th scope="row">' + title + '<br><span class="subtle">' + esc(doc.domain) + sources
+        + '</span></th><td>' + label + '</td><td>' + (from ?? '—')
         + '</td><td>' + (to ?? '—') + '</td><td>' + difference + '</td></tr>';
     }).join('');
     const differences = cases.map(row => row.methods[against].metrics[goal] - row.methods[base].metrics[goal]);
@@ -130,9 +174,11 @@ export function createResearchPage({api, esc, documentTitle, showError, replay})
     const change = compared.metrics[goal] - baseline.metrics[goal];
     const missing = Object.entries(sample.relevance).filter(([id]) => !left.has(id) && !right.has(id));
     $('#research-case-results').innerHTML = '<h3>' + esc(sample.query) + '</h3>'
+      + '<p class="subtle">' + esc(sample.id + ' · ' + sample.domain) + '</p>'
       + (sample.source ? '<p class="subtle">' + esc(sample.source) + '</p>' : '')
-      + '<p class="research-case-score"><strong>' + goal + ' ' + digits(baseline.metrics[goal]) + ' → '
-      + digits(compared.metrics[goal]) + '（' + signed(change) + '）</strong>'
+      + (sample.evidence ? '<p>判分重點 · ' + esc(sample.evidence) + '</p>' : '')
+      + '<p class="research-case-score"><strong>' + goal + ' ' + formatMetric(goal, baseline.metrics[goal]) + ' → '
+      + formatMetric(goal, compared.metrics[goal]) + (goal === 'DirectHit@5' ? '' : '（' + signed(change) + '）') + '</strong>'
       + '<span>這組題目 ' + gains + ' 題進步 · ' + losses + ' 題退步 · ' + (cases.length - gains - losses) + ' 題持平</span></p>'
       + '<div class="research-table-scroll" tabindex="0" role="region" aria-label="逐題條文名次表">'
       + '<table class="research-table research-case-table"><caption>兩法前十名。名次欄的「—」表示未列入，升降以基準方法為起點。</caption>'
@@ -144,13 +190,15 @@ export function createResearchPage({api, esc, documentTitle, showError, replay})
   }
 
   function updateDataset() {
-    const domains = [...new Set(currentDataset().cases.map(row => row.domain))];
-    options('#research-domain', [['', '全部領域'], ...domains.map(domain => [domain, domain])]);
+    const groups = groupByDomain(currentDataset().cases);
+    options('#research-domain', [['', '全部領域'], ...[...groups].map(([domain, rows]) => [domain, domain + '（' + rows.length + ' 題）'])]);
     renderOverview();
     updateCaseChoices(true);
   }
 
   function initialize() {
+    const cases = report.datasets.flatMap(group => group.cases);
+    report.datasets.unshift({id: 'all', label: '全部評估題', query_count: cases.length, cases});
     options('#research-dataset', report.datasets.map(group => [group.id, group.label + ' · ' + group.query_count + ' 題']));
     options('#research-base', Object.entries(report.methods));
     options('#research-against', Object.entries(report.methods), 'multilingual_e5_small');
@@ -163,6 +211,14 @@ export function createResearchPage({api, esc, documentTitle, showError, replay})
   $('#research-domain').addEventListener('change', () => {
     renderOverview();
     updateCaseChoices(true);
+  });
+  $('#research-domains').addEventListener('click', event => {
+    const button = event.target.closest('[data-research-domain]');
+    if (!button) return;
+    const select = $('#research-domain');
+    select.value = select.value === button.dataset.researchDomain ? '' : button.dataset.researchDomain;
+    select.dispatchEvent(new Event('change'));
+    select.focus();
   });
   $('#research-metric').addEventListener('change', () => {
     renderOverview();
@@ -194,9 +250,12 @@ export function createResearchPage({api, esc, documentTitle, showError, replay})
     pending = true;
     try {
       report = await api('/research/results');
+      if (report.datasets.some(group => group.judged_candidates !== group.total_candidates)) {
+        throw new Error('此快照有缺漏判分，請補齊後重新產生研究結果。');
+      }
       initialize();
-      status.textContent = report.corpus_id === activeCorpus ? ''
-        : '以下是語料版本 ' + report.corpus_id + ' 的已存評估。';
+      status.textContent = report.corpus_id === activeCorpus && report.index_id === live.index_id ? ''
+        : '以下為先前索引保存的評估，使用語料版本 ' + report.corpus_id + '。';
     } catch (error) {
       report = undefined;
       showError(status, error.message);

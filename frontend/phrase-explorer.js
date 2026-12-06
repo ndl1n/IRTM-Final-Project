@@ -301,7 +301,8 @@ export function createPhraseExplorer({api, esc, documentTitle, documentActions, 
   function initialize(metadata) {
     meta = metadata;
     $('#phrase-seeds').innerHTML = '<span>試試看</span>'
-      + [defaultTerm, '修繕', '押金', '工作時間', '個人資料', '定型化契約'].map(term =>
+      + [defaultTerm, '修繕', '押金', '工作時間', '個人資料', '定型化契約', '駕駛人',
+        '侵權行為', '出賣人', '承攬人', '共有物', '扶養義務', '遺囑'].map(term =>
         termButton(term, term, 'suggestion-chip')).join('');
     $('#phrase-form').addEventListener('submit', event => {
       event.preventDefault();

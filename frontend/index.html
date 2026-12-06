@@ -31,18 +31,23 @@
     <form id="search-form" class="search-box">
      <label class="sr-only" for="query">輸入法律問題</label>
      <span class="search-icon" aria-hidden="true"></span>
-     <input id="query" maxlength="200" required placeholder="例如：租屋漏水，房東一直不修怎麼辦？" autocomplete="off">
+     <input id="query" maxlength="200" required placeholder="輸入口語問題，或用「民法第184條」直接查條號" autocomplete="off">
      <button class="clear-query" id="clear-query" type="button" aria-label="清除查詢" hidden>×</button>
      <button class="primary" type="submit">開始搜尋</button>
     </form>
     <div class="examples" id="search-examples">
      <span>試試看</span>
      <button data-query="租屋漏水，房東一直不修怎麼辦？">租屋漏水</button>
-     <button data-query="租屋押金">租屋押金</button>
-     <button data-query="租屋電費">租屋電費</button>
      <button data-query="加班工資">加班工資</button>
      <button data-query="個人資料蒐集">個人資料蒐集</button>
-     <button data-query="停車罰鍰">停車罰鍰</button>
+     <button data-query="網購七天退貨">網購退貨</button>
+     <button data-query="車禍闖紅燈會罰多少">闖紅燈罰則</button>
+     <button data-query="車禍修車費誰賠">車禍賠償</button>
+     <button data-query="私人賣家二手相機壞了能退貨嗎">二手買賣瑕疵</button>
+     <button data-query="裝潢師傅做壞能要求修補嗎">裝潢修補</button>
+     <button data-query="鄰居圍牆越界">鄰地越界</button>
+     <button data-query="離婚孩子生活費">離婚與扶養</button>
+     <button data-query="爸爸過世欠錢">繼承債務</button>
     </div>
     <section class="refinement-area" id="refinement-area" aria-labelledby="refinement-title" hidden>
      <div class="refinement-heading">
@@ -183,7 +188,7 @@
   <div class="search-hero research-hero">
    <div>
     <h1>研究結果</h1>
-    <p>用同一份法條語料比較四種檢索方法，從整體指標查到每一題的排名變化。</p>
+    <p>比較五種方法在 11 個領域的檢索表現。依題集或題目領域篩選，再查看個別條文的名次。</p>
    </div>
   </div>
   <div id="research-status" role="status"></div>
@@ -195,9 +200,11 @@
      <option value="nDCG@10">把更相關的條文排前面</option>
      <option value="MRR@10">較快找到第一筆相關條文</option>
      <option value="Recall@5">前五筆找回更多相關條文</option>
+     <option value="DirectHit@5">前五名命中已知直接相關條文</option>
     </select></label>
    </div>
-   <p id="research-scope" class="subtle"></p>
+   <p class="subtle">RRF 取 BM25＋口語擴充與 E5 各自的前十名，按文件 ID 合併，加總每次入榜的 1 / (60 + 名次)。名次從 1 起算，同分優先依擴充 BM25 排序。</p>
+   <p id="research-scope" class="subtle" role="status"></p>
    <div class="research-overview">
     <section class="surface" aria-labelledby="research-chart-title">
      <h2 id="research-chart-title">方法比較</h2>
@@ -205,9 +212,14 @@
     </section>
     <section class="surface" aria-labelledby="research-metrics-title">
      <h2 id="research-metrics-title">整體指標</h2>
-     <div class="research-table-scroll" id="research-metrics"></div>
+     <div class="research-table-scroll" id="research-metrics" tabindex="0" role="region" aria-label="各方法的分數和標註覆蓋率"></div>
+     <p class="subtle">依所選題目平均。覆蓋率表示前十名候選已有分數的比例。判分未經獨立人工驗證。召回率以已知相關條文為分母。</p>
     </section>
    </div>
+   <section class="surface research-cases" aria-labelledby="research-domain-title">
+    <h2 id="research-domain-title">各領域表現與題量</h2>
+    <div class="research-table-scroll" id="research-domains" tabindex="0" role="region" aria-label="各領域表現與題量"></div>
+   </section>
    <section class="surface research-cases" aria-labelledby="research-cases-title">
     <div class="section-heading"><h2 id="research-cases-title">逐題排名對照</h2>
      <button type="button" class="text-button" id="research-run-case" aria-describedby="research-replay-note">用相同條件搜尋 ↗</button>
@@ -225,7 +237,7 @@
    </section>
    <details class="surface research-lab" id="bm25-lab">
     <summary id="bm25-lab-title">BM25 公式實驗</summary>
-    <div class="section-heading"><p class="subtle">本實驗使用獨立設定，不隨頁首的題集、領域或比較目標切換。</p>
+    <div class="section-heading"><p class="subtle">使用原五類的開發與展示題，在新版語料上比較參數。可用下方輸入框試跑任何領域的問題。</p>
      <a class="text-button" id="bm25-lab-download" href="/research/bm25-results" download="lawexplore-bm25-experiments.json" hidden>下載實驗結果 ↓</a>
     </div>
     <p id="bm25-lab-status" role="status">正在讀取實驗設定…</p>
@@ -265,13 +277,10 @@
    <section class="surface research-methodology" aria-labelledby="research-method-title">
     <h2 id="research-method-title">評估方法與限制</h2>
     <div class="research-notes">
-     <div><h3>同一批候選條文</h3><p>四種方法都檢索同一語料，不限領域，取各自前十名後合併去重。標註以直接相關、背景相關及無關分三級。</p></div>
-     <div><h3>保留題與標註來源</h3><p>保留題在跑四種排名前已固定，其中一題改寫自 LawFactsQA-TW 的人工標註資料。專案新增判分為 AI 輔助初審。</p></div>
-     <div><h3>結果的使用範圍</h3><p>召回率以目前已標註的相關條文為分母。題量小的領域適合看案例，選擇預設方法仍需更多題目與人工複核。</p></div>
+     <div><h3>同一批候選條文</h3><p>五種方法都檢索同一語料，不限領域，取各自前十名後合併去重。標註以直接相關、背景相關及無關分三級。</p></div>
+     <div><h3>題集與判分來源</h3><p>原五類保留題沿用原先固定的題目。新增民法情境題取自自擬案例和展示情境，先依官方語料標記可能回答問題的條文，再重跑五法排名。</p></div>
+     <div><h3>判讀分數</h3><p>整體分數按題平均，題目較多的領域影響較大。前五名直接命中率只計直接相關條文。此分數適用於固定題集及判分，尚未經獨立人工複核。</p></div>
     </div>
-    <p class="research-links"><a href="/docs/E_EVALUATION.md" target="_blank" rel="noopener">評估與重跑說明 ↗</a>
-     <a href="https://huggingface.co/intfloat/multilingual-e5-small" target="_blank" rel="noopener noreferrer">E5 模型卡 ↗</a>
-     <a href="https://github.com/NCHU-NLP-Lab/LawFactsQA-TW" target="_blank" rel="noopener noreferrer">LawFactsQA-TW ↗</a></p>
    </section>
   </div>
  </section>

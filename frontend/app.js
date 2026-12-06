@@ -19,6 +19,7 @@ const methodLabels = {
   mapping_expansion_bm25: 'BM25＋口語擴充',
   character_bigram_tfidf_cosine: 'TF-IDF',
   multilingual_e5_small: '語意檢索（E5）',
+  rrf_bm25_e5: '排名融合（RRF）',
 };
 
 async function api(path, params = {}) {
@@ -103,8 +104,13 @@ function searchCard(doc) {
   const phrases = doc.matched_phrases.map(esc).join(' · ');
   return '<article class="result-card search-result">'
     + '<div class="result-card-top"><span class="result-rank" aria-label="第 ' + doc.rank + ' 名">' + doc.rank
-    + '</span><h3>' + documentTitle(doc) + '</h3><span class="domain-tag">' + esc(doc.domain)
-    + '</span></div>' + pendingEffectivity(doc) + '<p class="search-excerpt">' + snippet + '</p>'
+    + '</span><h3>' + documentTitle(doc) + '</h3><span class="domain-tag">' + esc(doc.domain + civilTopic(doc))
+    + '</span></div>' + pendingEffectivity(doc)
+    + (doc.source_ranks ? '<p class="subtle">融合前名次 · BM25＋口語擴充 '
+      + (doc.source_ranks.mapping_expansion_bm25 ?? '未進前十') + ' · E5 '
+      + (doc.source_ranks.multilingual_e5_small ?? '未進前十')
+      + ' · RRF 分數 ' + doc.score.toFixed(6) + '</p>' : '')
+    + '<p class="search-excerpt">' + snippet + '</p>'
     + documentActions(doc, phrases ? '<span class="subtle matched-terms">命中詞組 ' + phrases + '</span>' : '')
     + '</article>';
 }
@@ -206,7 +212,7 @@ function renderSearch() {
   const secondary = methods.find(item => item.method === $('#comparison-method').value);
   $('#search-status').textContent = primary.expanded_terms.length
     ? '加入的法律詞組：' + primary.expanded_terms.join('、') : '';
-  $('#result-count').textContent = primary.results.length + ' 筆結果';
+  $('#result-count').textContent = primary.results.length + (primary.exact_reference ? ' 筆結果（依條號直查）' : ' 筆結果');
   $('#results').innerHTML = primary.results.length ? primary.results.map(searchCard).join('')
     : '<div class="empty"><h3>找不到符合的文本</h3><p>請試試其他關鍵字，或選擇全部領域。</p></div>';
   const expansions = methods.flatMap(method => method.expanded_terms);
@@ -241,7 +247,7 @@ function updateSearchMethods(methods, semanticStatus) {
   syncComparisonMethod();
   const status = $('#semantic-status');
   status.hidden = !semanticStatus;
-  status.textContent = semanticStatus ?? '';
+  status.textContent = semanticStatus ? semanticStatus + ' E5 與 RRF 即時搜尋需啟用本機模型。研究頁可查看已存排名。' : '';
 }
 
 async function search(query, terms = []) {
@@ -403,3 +409,13 @@ async function init() {
 }
 
 init();
+
+function civilTopic(doc) {
+  if (doc.law_name !== '民法') return '';
+  const n = parseInt(doc.doc_id.split('_').pop(), 10);
+  if (n >= 464 && n <= 473) return ' · 使用借貸';
+  if (n >= 474 && n <= 481) return ' · 消費借貸（借錢等）';
+  if (n >= 490 && n <= 514 && !(n === 514 && doc.doc_id.includes('-'))) return ' · 承攬（裝修等）';
+  if (n >= 528 && n <= 552) return ' · 委任';
+  return '';
+}

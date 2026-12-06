@@ -529,7 +529,6 @@ dialog::backdrop { background: #142e5c70; backdrop-filter: blur(2px); }
 .research-notes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .75rem 1.2rem; }
 .research-notes h3 { margin: .5rem 0 .2rem; font-size: 1rem; }
 .research-notes p { margin: 0; color: var(--muted); font-size: var(--small-text); }
-.research-links { display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; margin-bottom: 0; font-size: var(--small-text); }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 
 @media (max-width: 960px) {
