@@ -265,7 +265,7 @@ def main(argv=None):
         p = sub.add_parser(cmd)
         p.add_argument('--roles', default='ABCDE', help='Which role CSVs supply queries/qrels, e.g. AE')
         p.add_argument('--splits', default='', help='Comma list of query labels to keep, e.g. development,demo')
-        p.add_argument('--pooled', action='store_true', help='Include the AI-assisted top-10 pool judgments')
+        p.add_argument('--pooled', action='store_true', help='Include the top-10 pool judgments')
         p.add_argument('--name', default=None)
         p.add_argument('--out', default=str(ROOT/'results/eval'))
     run_p = sub.choices['run']
@@ -281,7 +281,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     splits = {s for s in args.splits.split(',') if s}
-    judgment_set = '原始工作表＋前十名聯集補標（AI 輔助初審）' if args.pooled else '原始工作表'
+    judgment_set = '原始工作表＋前十名聯集補標（初審）' if args.pooled else '原始工作表'
     queries, qrels = load_judgments(roles=args.roles, splits=splits, pooled=args.pooled)
     skipped = sorted(set(queries) - set(qrels))
     queries = {q: v for q, v in queries.items() if q in qrels}

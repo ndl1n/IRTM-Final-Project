@@ -4,7 +4,7 @@ import csv
 
 from src.corpus.annotations import read_retrieval_pool
 from src.evaluation.metrics import score_run, load_judgments
-from src.evaluation.research import DATA, WORK, query_fingerprint, write_json
+from src.evaluation.research import DATA, WORK, load_datasets, query_fingerprint, write_json
 from src.retrieval.bm25 import tokenize
 from src.retrieval.bm25_experiments import SETTINGS, rank_variant, reference_value
 from src.services import LawExploreService
@@ -63,10 +63,10 @@ def main():
     parser.add_argument('--export-unjudged', action='store_true')
     args = parser.parse_args()
     service = LawExploreService()
+    load_datasets(service)  # Check the shared review records before publishing.
     queries, judgments = load_development_judgments()
     report, missing = evaluate_experiments(service, queries, judgments)
     output = DATA / 'bm25-experiments.json'
-    write_json(output, report)
     if args.export_unjudged:
         WORK.mkdir(parents=True, exist_ok=True)
         with (WORK / 'bm25-unjudged.csv').open('w', encoding='utf-8-sig', newline='') as file:
@@ -75,7 +75,10 @@ def main():
             for qid, doc_id in missing:
                 doc = service.by_id[doc_id]
                 writer.writerow((qid, queries[qid]['text'], doc_id, doc['law_name'], doc['article_no'], doc['text']))
-    print(f'Wrote {output} with {report["query_count"]} queries and {len(missing)} unjudged pairs.')
+    if missing:
+        raise SystemExit(f'{len(missing)} unjudged pairs. Use --export-unjudged and complete judgments before publishing.')
+    write_json(output, report)
+    print(f'Wrote {output} with {report["query_count"]} queries and complete coverage.')
 
 
 if __name__ == '__main__':

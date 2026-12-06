@@ -1,5 +1,5 @@
 {
-  "corpus_id": "official_five_domains_20261129_v5",
+  "corpus_id": "official_daily_life_20261205_v6",
   "cases": [
     {
       "id": "H01",
@@ -134,12 +134,13 @@
       "domain": "勞動",
       "query": "本月加班的工資應該在哪一次發薪時付給我？",
       "relevance": {
-        "moj_N0030001_23": 2,
+        "moj_N0030001_23": 1,
         "moj_N0030001_24": 1,
         "moj_N0030001_39": 1,
         "moj_N0030001_27": 1
       },
-      "source": "LawFactsQA-TW 人工標註第 35 題，中文改寫並依本地法條重新對齊"
+      "source": "LawFactsQA-TW 人工標註第 35 題，中文改寫並依本地法條重新對齊",
+      "evidence": "第 23 條說明工資給付頻率與例外，未指定本月加班費應在哪次發薪日支付。此題只有背景條文，保留計入分母。"
     }
   ]
 }

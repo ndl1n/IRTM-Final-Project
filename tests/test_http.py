@@ -172,22 +172,51 @@ class HTTPTests(unittest.TestCase):
             self.assertEqual(response.headers.get_content_type(), 'image/webp')
             self.assertEqual(response.read(4), b'RIFF')
 
-    def test_research_report_includes_four_methods_and_two_sets(self):
+    def test_research_report_covers_eleven_domains_and_five_methods(self):
         status, body = self.request('/research/results')
         self.assertEqual(status, 200)
         report = json.loads(body)
         self.assertEqual(report['corpus_id'], self.service.corpus_id)
         self.assertEqual([(row['id'], row['query_count']) for row in report['datasets']],
-                         [('development', 70), ('holdout', 16)])
+                         [('development', 70), ('holdout', 16), ('civil', 24)])
+        self.assertEqual(report['domain_counts'], self.service.domain_counts)
+        civil = report['datasets'][-1]['cases']
+        domains = {row['domain'] for row in civil}
+        self.assertEqual(len(domains), 6)
+        for domain in domains:
+            self.assertEqual(sum(row['domain'] == domain for row in civil), 4)
+        self.assertEqual({row['domain'] for group in report['datasets'] for row in group['cases']},
+                         self.service.domain_counts.keys())
         self.assertIn('multilingual_e5_small', report['methods'])
         for dataset in report['datasets']:
-            self.assertEqual(len(dataset['methods']), 4)
+            self.assertEqual(dataset['judged_candidates'], dataset['total_candidates'])
+            self.assertEqual(len(dataset['methods']), 5)
+            for case in dataset['cases']:
+                methods = case['methods']
+                sources = [methods[name]['document_ids'] for name in
+                           ('mapping_expansion_bm25', 'multilingual_e5_small')]
+                def score(key):
+                    return sum(1 / (61 + ids.index(key)) for ids in sources if key in ids)
+                expected = sorted(dict.fromkeys(sources[0] + sources[1]), key=score, reverse=True)
+                self.assertEqual(methods['rrf_bm25_e5']['document_ids'], expected[:10])
             self.assertEqual(dataset['total_candidates'] - dataset['judged_candidates'],
                              sum(len(case['unjudged_document_ids']) for case in dataset['cases']))
             for method, metrics in dataset['methods'].items():
                 observed = sum(1 - len(set(case['unjudged_document_ids']) & set(ids)) / len(ids)
                                for case in dataset['cases'] if (ids := case['methods'][method]['document_ids']))
                 self.assertAlmostEqual(metrics['judged_at_10'], observed / dataset['query_count'])
+                hits = []
+                for case in dataset['cases']:
+                    result = case['methods'][method]
+                    ids = result['document_ids']
+                    hit = int(any(case['relevance'].get(doc_id) == 2 for doc_id in ids[:5]))
+                    self.assertEqual(result['metrics']['DirectHit@5'], hit)
+                    self.assertEqual(result['judged_count'],
+                                     len(set(ids) - set(case['unjudged_document_ids'])))
+                    if dataset['id'] == 'civil':
+                        self.assertNotIn(ids[0], case['unjudged_document_ids'])
+                    hits.append(hit)
+                self.assertAlmostEqual(metrics['DirectHit@5'], sum(hits) / dataset['query_count'])
 
     def test_bm25_experiments_return_live_ranks_and_measured_coverage(self):
         status, body = self.request('/research/bm25-results')
@@ -196,11 +225,14 @@ class HTTPTests(unittest.TestCase):
         self.assertEqual(snapshot['index_id'], self.service.index_id)
         self.assertEqual(snapshot['query_count'], 70)
         self.assertEqual(set(snapshot['experiments']), {'expansion', 'length'})
-        self.assertLess(snapshot['experiments']['length']['settings'][0]['judged_at_10'], 1)
+        self.assertEqual(snapshot['unjudged_union_count'], 0)
+        for experiment in snapshot['experiments'].values():
+            for setting in experiment['settings']:
+                self.assertEqual(setting['judged_at_10'], 1)
 
         cases = (
             ('expansion', .5, '特休沒休完，離職時可以換成錢嗎？', 'moj_N0030001_38', 1, 2),
-            ('length', .5, '喝酒後開車被警察攔下來，拒絕酒測會怎樣？', 'moj_K0040012_35', 2, 1),
+            ('length', .5, '喝酒後開車被警察攔下來，拒絕酒測會怎樣？', 'moj_K0040012_35', 3, 1),
         )
         for experiment, value, query, target, before, after in cases:
             with self.subTest(experiment=experiment):
