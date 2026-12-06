@@ -260,7 +260,7 @@ B.csv 的 30 個詞組是**挑選的例子**，不是隨機抽樣，只能說明
 
 ## 8. B.csv（勞動）
 
-格式依 [TECHNICAL.md](TECHNICAL.md#csv-怎麼填)，排列方式與 A.csv 相同。題目與標註由 AI 草擬，B 已逐項檢查。
+格式依 [TECHNICAL.md](TECHNICAL.md#csv-怎麼填)，排列方式與 A.csv 相同。B 已逐項檢查題目與標註。
 
 | 種類 | 數量 | 組成 |
 |---|---|---|

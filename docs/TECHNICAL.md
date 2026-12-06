@@ -31,7 +31,7 @@ kind,id,corpus_id,doc_id,query_id,text,target,label,evidence,source_url,author
 | 路徑 | 要傳什麼 | 會拿到什麼 |
 |---|---|---|
 | GET `/health`、`/meta`、`/team` | 無 | 狀態、版本或角色資料 |
-| GET `/research/results` | 無 | 固定評估快照，含四種方法、題集、逐題排名與語料版號 |
+| GET `/research/results` | 無 | 固定評估快照，含五種方法、題集、逐題排名與語料版號 |
 | GET `/research/bm25-results` | 無 | λ 與 b 實驗的分數、題數與前十名標註覆蓋 |
 | GET `/research/bm25` | `corpus_id`、`query`、`experiment`（`expansion` 或 `length`）及該實驗的 `value` | 在全領域算兩個設定的前十名聯集及每筆文件的排名與分數拆解 |
 | GET `/search` | `query`、`corpus_id`，可選 `top_k`、`domain`、可重複傳入的 `term`，可用 `method` 或既有的 `expand=1` 擇一選方法 | 搜尋結果、推薦詞、實際加入的詞與方法版本 |
@@ -45,13 +45,14 @@ kind,id,corpus_id,doc_id,query_id,text,target,label,evidence,source_url,author
 
 搜尋回應保留原句 `query`。使用者加入的詞組在 `refinement_terms`，方法額外加入的詞在 `expanded_terms`。比較時每種方法都使用相同的原句與使用者詞組。每筆結果的 `snippet` 是原文摘錄，`snippet_matches` 以 Unicode code point 記錄摘錄內的起訖位置，`end` 指最後一個字元之後的位置。兩端的截斷旗標提供給介面顯示省略號。
 
-`GET /meta` 的 `search_methods` 列出可用的 ID。四種方法共用語料和領域篩選，前三種共用字元切分。缺少模型或有效索引時，`semantic_status` 提供原因，明確指定語意檢索會回 503。
+`GET /meta` 的 `search_methods` 列出可用的 ID。五種方法共用語料和領域篩選，前三種共用字元切分。缺少模型或有效索引時，`semantic_status` 提供原因，明確指定 E5 或 RRF會回 503。
 
 | 方法 ID | 排序方式 |
 |---|---|
 | `character_bigram_bm25_baseline` | 原始 BM25，`/search` 預設 |
 | `mapping_expansion_bm25` | 對照詞加入原查詢後交給同一個 BM25，對應舊有的 `expand=1` |
 | `character_bigram_tfidf_cosine` | 原始詞頻乘上平滑 IDF `1 + ln((N + 1) / (df + 1))`，查詢與文件向量做 L2 正規化後比較餘弦相似度 |
+| `rrf_bm25_e5` | RRF 取 BM25＋口語擴充與 E5 各自的前十名，按文件 ID 合併，加總每次入榜的 1 / (60 + 名次)。名次從 1 起算，同分優先依擴充 BM25 排序。領域篩選先套用，顯示筆數最後截取，最多回傳聯集大小。結果附 source_ranks。民法條號直查跳過融合。 |
 | `multilingual_e5_small` | 以本機 E5 建立查詢和條文片段的向量，取各文件片段中最高的餘弦相似度 |
 
 比較時用文件 ID 對照名次。BM25 與 TF-IDF 的分數尺度各有所指，畫面可各自顯示分數並用資料集的排名指標比較整體表現。`method_version` 隨排名一起輸出，口語擴充的版本另包含對照表及情境規則的指紋。
@@ -78,7 +79,7 @@ E 的 `evaluate(runs, qrels)` 需要兩份資料。`runs` 是「問題 ID → �
 - `Recall@5` 看前 5 名找回多少已標相關的文本。
 - `nDCG@10` 同時考慮前 10 名的順序和 0～2 的相關程度。
 
-原始評估指令把缺少排名或判分的項目計為 0。研究頁使用 A～E 的 70 題開發與展示題，以及先固定的 16 題保留題，並驗證四種方法的前十名都已標註。其中一題改寫自 [LawFactsQA-TW](https://github.com/NCHU-NLP-Lab/LawFactsQA-TW) 的人工標註問答，依本地語料重新對齊。重跑流程和限制見[評估說明](E_EVALUATION.md)。
+原始評估指令把缺少排名或判分的項目計為 0。研究頁使用 A～E 的 70 題開發與展示題、先固定的 16 題保留題，以及新增民法六類的 24 題情境題。五種方法都在新版語料重跑，並按題集、題目領域及方法顯示標註覆蓋率。其中一題改寫自 [LawFactsQA-TW](https://github.com/NCHU-NLP-Lab/LawFactsQA-TW) 的人工標註問答，依本地語料重新對齊。重跑流程和限制見[評估說明](E_EVALUATION.md)。
 
 研究用的 A/B 介面仍待實作，`POST /events` 預設關閉。E 設計任務與事件，A 串接。事件必填 `event`、`session_id`、`task_id`、`variant`、`corpus_id`、`index_id`，姓名和查詢全文不放入事件。啟用後寫到 `results/local/events.jsonl`。
 
@@ -97,7 +98,9 @@ E 的 `evaluate(runs, qrels)` 需要兩份資料。`runs` 是「問題 ID → �
 
 ## 語料來源和更新
 
-目前有 483 筆官方文本，包括 449 條法律與法規命令、33 點住宅租賃契約規範及 1 筆內政部仲介報酬規定。按領域計算為租賃 108、勞動 105、消費 79、個資 59、交通 132。2026 年 11 月 28 日下載法律與命令快照，個資法另按官方施行註記對照歷史版本。各來源的網址、擷取時間與雜湊收錄於 `data/seed/source_manifest.json`。 [法律資料檔](https://data.gov.tw/dataset/18289) · [命令資料檔](https://data.gov.tw/dataset/18290)
+目前 v6 有 1,650 筆。新增民法 1,167 條，按條號分成 F～K 六份原文 CSV，放在 data/civil，由 python manage.py build 同步重建。分類依 config/scope.json，排除已刪除條文及施行版本待核的第 166-1 與 1223 條。來源為 2026-11-20 官方 XML 快照，逐條核對原文不代表即時確認施行狀態。原有標註只更新語料版本，以下舊版規模與評估數據供對照。
+
+舊版有 483 筆官方文本，包括 449 條法律與法規命令、33 點住宅租賃契約規範及 1 筆內政部仲介報酬規定。按領域計算為租賃 108、勞動 105、消費 79、個資 59、交通 132。2026 年 11 月 28 日下載法律與命令快照，個資法另按官方施行註記對照歷史版本。各來源的網址、擷取時間與雜湊收錄於 `data/seed/source_manifest.json`。 [法律資料檔](https://data.gov.tw/dataset/18289) · [命令資料檔](https://data.gov.tw/dataset/18290)
 
 契約規範使用內政部 114 年 4 月 18 日公告版，擷取 PDF 第 1～7 頁正文並整理排版空白。來源、版本及檔案雜湊記在 `data/seed/source_manifest.json`。 [開放資料集](https://data.gov.tw/dataset/178758) · [公告全文](https://www.ey.gov.tw/File/43BC094940995CFC?A=C)
 

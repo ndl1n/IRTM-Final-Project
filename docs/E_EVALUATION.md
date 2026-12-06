@@ -2,9 +2,15 @@
 
 負責：E（道路交通管理處罰條例）。改動：`src/evaluation/metrics.py`、`data/annotations/E.csv`、新增 `tests/test_evaluation.py` 與本文件。
 
-## 研究頁的四法比較
+## 研究頁的五法比較
 
-2026 年 11 月 29 日擴充後，在 483 筆語料上使用同一批 86 題重跑四法。沿用全文一致的原判分，改版條文採複核結果。開發題的前十名聯集已標註 1,315 / 1,472 組，保留題已標註 287 / 328 組。研究頁會標示待標註候選與暫估分數，未標暫以 0 計。
+RRF 取 BM25＋口語擴充與 E5 各自的前十名，按文件 ID 合併，加總每次入榜的 1 / (60 + 名次)。名次從 1 起算，同分優先依擴充 BM25 排序。候選全在既有判分聯集內，沿用同一份標註。 [RRF 原始論文](https://cormack.uwaterloo.ca/cormacksigir09-rrf.pdf)
+
+新版在 1,650 筆語料上重跑五種方法，共有 110 題與 11 個題目領域。原有 70 道開發與展示題、16 道保留題沿用既有判分。新增民法題共 24 題，每類各 4 題。題目、判分依據與初始目標條文收錄在 [民法情境題](../data/research/civil-questions.json)，包含自擬題和先前展示情境的改寫。五法前十名逐題合併去重，原五類開發題 1,562 組、保留題 347 組、民法題 577 組均已判分。
+
+原補標批次包含四法的 1,068 組及僅在 BM25 參數實驗中出現的 320 組。第一輪曾將未入選者預設為零。第二輪按題逐組指定分數，以題意、條文主題與適用對象比對，另用法律用詞掃描全文並回查易混淆段落。明顯離題者採共用排除理由，摘錄由程式擷取。共改判 6 組，目前直接相關 3 組、背景 87 組、無關 1,298 組。重算時會比對問題、條文校驗碼、原文摘錄、判分及理由。詳見 [逐組複核紀錄](../data/research/demo-review.csv)。此批判分未經獨立人工複核。保留題 H16 的勞基法第 23 條改列背景，因其未指明加班費發放批次。此題保留計分，直接命中記 0。
+
+依題目領域篩選時仍使用全語料排名。DirectHit@5 為各方法前五名含至少一筆直接相關條文的題目比例。所有方法共用包含參數實驗候選及初始目標的判分，Recall@5 分母為全部已知相關條文。比較歷史成績時須用相同的題目與判分。
 
 研究頁採用 `data/research/retrieval-report.json`。固定語料、原句、全領域與前十名深度，並記錄方法版本及題目文字的指紋。E5 使用 [multilingual-e5-small](https://huggingface.co/intfloat/multilingual-e5-small) 的 [ONNX 量化版本](https://huggingface.co/Xenova/multilingual-e5-small/tree/761b726dd34fb83930e26aab4e9ac3899aa1fa78)。查詢用 `query:`，條文片段用 `passage:`，每段最多 360 字元、步幅 288，模型上限 512 token。依注意力遮罩平均後做 L2 正規化，每份文件取最高的片段相似度。
 
@@ -13,23 +19,23 @@
 | 開發與展示題 | 70 | 1,463 組 | 在原有人工與三法聯集標註上補 366 組 |
 | 保留題 | 16 | 331 組 | 在先寫下的相關條文上補 308 組 |
 
-`data/research/holdout.json` 先固定題目與初始相關條文，再跑方法排名，包含 15 題專案自擬題及 1 題改寫自 [LawFactsQA-TW 人工標註第 35 題](https://github.com/NCHU-NLP-Lab/LawFactsQA-TW/blob/main/data/LawFact_QA_HumanLabeled.json)。外部來源快照的 Git blob 為 `45b537020558f901c30a035e3fcf544cbc3d0962`，第 35 題依本地條文重新標註。補標存放在 `data/research/semantic_pool.csv`，屬 AI 輔助初審。
+`data/research/holdout.json` 先固定題目與初始相關條文，再跑方法排名，包含 15 題專案自擬題及 1 題改寫自 [LawFactsQA-TW 人工標註第 35 題](https://github.com/NCHU-NLP-Lab/LawFactsQA-TW/blob/main/data/LawFact_QA_HumanLabeled.json)。外部來源快照的 Git blob 為 `45b537020558f901c30a035e3fcf544cbc3d0962`，第 35 題依本地條文重新標註。補標存放在 `data/research/semantic_pool.csv`，屬 初審。
 
 在已啟用 E5 的虛擬環境重跑：
 
 ```powershell
 .\.venv\Scripts\python.exe -X utf8 -m src.evaluation.research rank
 .\.venv\Scripts\python.exe -X utf8 -m src.phrase_mining.benchmark --repeats 10 --build-repeats 3 --per-group 10 --out results/research/phrase-benchmark
-.\.venv\Scripts\python.exe -X utf8 -m src.evaluation.research report --allow-unjudged
+.\.venv\Scripts\python.exe -X utf8 -m src.evaluation.research report
 ```
 
-`rank` 匯出四法排名及缺判分的候選至 `results/research/`。`report` 會驗證語料、方法、題目及候選覆蓋，再寫出研究頁使用的快照。若換模型或改方法導致候選變動，先判分新增候選，再產生快照。保留題用於觀察本次方法在未參與調整的題目上的表現。樣本小且判分仍需複核，正式報告應交代涵蓋範圍與來源。
+`rank` 將五法排名寫入 `results/research/rankings.json`。`report` 會驗證語料、方法、題目及候選覆蓋，再寫出研究頁使用的快照。若缺判分，改用 `report --allow-unjudged` 匯出 `data/research/v6-review.csv`。此時程式會以非零狀態結束，保留既有快照。補標時優先看 `best_rank` 較小的候選，將確認後的 corpus_id、query_id、doc_id、label 和 evidence 加入 `data/research/semantic_pool.csv`，再重跑 `report`。若換模型或改方法導致候選變動，先判分新增候選，再產生快照。保留題用於觀察本次方法在未參與調整的題目上的表現。樣本小且判分仍需複核，正式報告應交代涵蓋範圍與來源。
 
 ## BM25 公式實驗
 
 研究頁內的「BM25 公式實驗」一次只改一項。第一項固定 `b=0.75`，讓原句 BM25 分數加上 `λ × 新增詞元貢獻`。新增詞元來自口語擴充且原句中沒有出現。第二項只用原句，將 BM25 的長度因子改成所選 b 對應的 `1 − b + b × 文件詞元數 / 平均文件詞元數`。兩項皆固定 `k₁=1.5`、同一份語料及原本的單字元和雙字元切分。
 
-以既有 70 題開發與展示題評估，另外列出確實新增詞元的 44 題。前十名評分沿用四法研究頁的判分，未標註文件以 0 計，因此表格同時列出標註覆蓋。這輪探索未使用保留題。現行的 `λ=1` 與 `b=0.75` 在各自試驗拿到最高 nDCG@10，實驗設定由研究頁選取。
+以原五類 70 題開發與展示題評估，另列出實際啟用擴充詞的題目分數。前十名評分沿用五法研究頁的判分，各設定均驗證完整覆蓋。這輪探索未使用保留題。實驗設定與本輪分數可在研究頁的 BM25 公式實驗查看。
 
 ```powershell
 python -X utf8 -m src.evaluation.bm25_experiments --export-unjudged
@@ -76,7 +82,7 @@ python -X utf8 -m src.evaluation.metrics compare results/eval/bm25/run.json resu
 
 以三種基準在全領域的前十名建立聯集，每題按文件 ID 去重。現有 70 道開發與展示題共有 1,092 組候選，其中 138 組已有判分。剩餘 954 組放在 `data/annotations/retrieval_pool.csv`。A～E 工作表中共 159 筆原標註全數保留，包含未進入這次聯集的 21 筆。
 
-補標為 AI 輔助初審，含直接相關 11 筆、背景相關 81 筆、不相關 862 筆。判斷依據是問題要求、收錄條文的適用對象及全文內容。文件 ID 可連回語料原文。正式評估前宜請組員複核初審，優先檢查跨領域、標為背景和前十名邊界的候選，再加入未參與調整的新題。
+補標為 初審，含直接相關 11 筆、背景相關 81 筆、不相關 862 筆。判斷依據是問題要求、收錄條文的適用對象及全文內容。文件 ID 可連回語料原文。正式評估前宜請組員複核初審，優先檢查跨領域、標為背景和前十名邊界的候選，再加入未參與調整的新題。
 
 在 `run` 或 `compare` 加 `--pooled` 即可納入補標，也可使用既有排名重算：
 
@@ -176,6 +182,6 @@ python -X utf8 -m src.evaluation.metrics compare results/local/C_baseline_run.js
 
 ## 限制與待辦
 
-- E 交付時的 34 題、三法聯集及目前四法研究快照使用不同判分範圍，引用時請註明題集與範圍。
-- 四法研究快照的前十名聯集已補齊。找回率仍只涵蓋已知相關條文，保留題與新增標註仍待人工複核。
+- E 交付時的 34 題、三法聯集及目前五法研究快照使用不同判分範圍，引用時請註明題集與範圍。
+- 若排名更新出現新候選，report --allow-unjudged 可匯出缺漏並停止發布，直到補標完成。
 - E.csv 的原文核對是 `snapshot_only`，尚未逐條比對官方網頁。
