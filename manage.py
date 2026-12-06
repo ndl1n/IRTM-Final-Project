@@ -170,7 +170,7 @@ def command_semantic():
 
 def command_package():
     output=ROOT/'dist/LawExplore_Starter.zip';output.parent.mkdir(exist_ok=True)
-    files=[ROOT/p for p in ['README.md','expand_civil.py','run.py','manage.py','Start-LawExplore.cmd','requirements-semantic.txt','.gitignore']]
+    files=[ROOT/p for p in ['README.md','run.py','manage.py','Start-LawExplore.cmd','requirements-semantic.txt','.gitignore']]
     for directory in ['src','tests','frontend','config','docs','data/civil','data/seed','data/processed/official','data/annotations','data/research']:
         files.extend(p for p in (ROOT/directory).rglob('*')
                      if p.is_file() and '__pycache__' not in p.parts and p.suffix != '.pyc'

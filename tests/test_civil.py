@@ -1,9 +1,9 @@
 import csv
+import json
 import unittest
 from pathlib import Path
 from src.services import LawExploreService
 from src.corpus.parser import article_key, read_verified_snapshot
-from expand_civil import groups, read
 import xml.etree.ElementTree as ET
 
 class CivilTests(unittest.TestCase):
@@ -13,7 +13,12 @@ class CivilTests(unittest.TestCase):
 
     def test_csv_and_lookup(self):
         seen = set()
-        for role, (_,_,domain) in zip('FGHIJK', groups):
+        scopes = json.loads(Path('config/scope.json').read_text(encoding='utf-8'))
+        groups = [scope for scope in scopes if scope.get('civil_extension')]
+        self.assertCountEqual([group['role'] for group in groups], list('FGHIJK'))
+        for group in groups:
+            role = group['role']
+            articles = []
             with open(f'data/civil/{role}.csv',encoding='utf-8-sig',newline='') as stream:
                 for row in csv.DictReader(stream):
                     key = row['doc_id']
@@ -21,8 +26,10 @@ class CivilTests(unittest.TestCase):
                     seen.add(key)
                     doc = self.s.by_id[key]
                     self.assertEqual(row,{k:v or '' for k,v in doc.items()})
-                    self.assertEqual(doc['domain'],domain)
+                    self.assertEqual(doc['domain'], group['domain'])
+                    articles.append(doc['article_key'])
                     self.assertEqual(self.s.search('民法'+doc['article_no'])['results'][0]['doc_id'],key)
+            self.assertCountEqual(articles, group['articles'])
         self.assertEqual(len(seen),1167)
         for key in ['166-1','1223','9999']:
             self.assertFalse(self.s.search('民法第'+key+'條')['results'])
@@ -31,7 +38,8 @@ class CivilTests(unittest.TestCase):
         path = Path('data/raw/official/laws-expanded.xml')
         if not path.exists():
             self.skipTest('full official snapshot not bundled')
-        manifest = read('data/seed/source_manifest.json')['civil_extension_source']
+        sources = json.loads(Path('data/seed/source_manifest.json').read_text(encoding='utf-8'))
+        manifest = sources['civil_extension_source']
         root = ET.fromstring(read_verified_snapshot(path,manifest['sha256']))
         civil = next(l for l in root if l.findtext('法規名稱')=='民法')
         source = {article_key(a.findtext('條號')):a.findtext('條文內容') for a in civil.iter('條文')}
