@@ -4,6 +4,8 @@ __pycache__/
 .pytest_cache/
 data/raw/
 results/
+data/research/v5-v6.csv
+data/research/v6-review.csv
 dist/
 .env
 .env.*

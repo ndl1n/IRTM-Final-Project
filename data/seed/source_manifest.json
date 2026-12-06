@@ -7,7 +7,7 @@
   "license": "政府資料開放授權條款第1版",
   "file": "data\\raw\\official\\laws-expanded.xml",
   "subset_file": "data/seed/official_sample.xml",
-  "subset_sha256": "c97ce4cae45595353d0c621588d1f44f0e4fecf22fa0708994d111408c52df7c",
+  "subset_sha256": "d29875f80e1cab2867621ac5435e4683114599f4e49704200feefd34b0619dea",
   "subset_method": "保留官方法律 XML 及命令 XML 所選條文全文。個資法依官方生效註記採官方歷史版本，僅合併版面折行。",
   "effective_status": "按公開快照核對新增來源。交通原有部分尚未施行的條文另外標示。",
   "source_snapshots": {
@@ -65,5 +65,14 @@
     "text_sha256": "be07cad1d0cb8c039915ffdbc4f1080f5bfc7ce6a53d441946d45c5840502633",
     "extraction": "官方 PDF 第 1 頁完整規定正文，合併視覺折行，保留二項及四款。"
   },
-  "leave_amendment_notice": "https://gazette.nat.gov.tw/EG_FileManager/eguploadpub/eg032181/ch08/type1/gov82/num23/Eg.htm"
+  "leave_amendment_notice": "https://gazette.nat.gov.tw/EG_FileManager/eguploadpub/eg032181/ch08/type1/gov82/num23/Eg.htm",
+  "civil_extension_source": {
+    "landing_url": "https://data.gov.tw/dataset/18289",
+    "download_url": "https://sendlaw.moj.gov.tw/PublicData/GetFile.ashx?AuData=CF&DType=RAW_XML",
+    "retrieved_at": "2026-11-28T13:41:28.028467+00:00",
+    "sha256": "4a050301027b932969f5d4be263ff462fa7c6fd699e0a7f55d498514ace8c9b3",
+    "bytes": 25734897,
+    "license": "政府資料開放授權條款第1版",
+    "file": "data\\raw\\official\\laws-expanded.xml"
+  }
 }

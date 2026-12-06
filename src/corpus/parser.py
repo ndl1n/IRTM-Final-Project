@@ -24,7 +24,13 @@ def article_key(value):
 
 def parse_official(path, scopes, corpus_id, retrieved_at):
     root = ET.parse(path).getroot()
-    wanted = {s['law_id']: s for s in scopes}
+    wanted = {}
+    for s in scopes:
+        keys = wanted.setdefault(s['law_id'], {})
+        for key in s['articles']:
+            if key in keys:
+                raise ValueError('Duplicate scope: ' + key)
+            keys[key] = s['domain']
     records = []
     for law in root.findall('法規'):
         url = law.findtext('法規網址', '').strip()
@@ -36,7 +42,7 @@ def parse_official(path, scopes, corpus_id, retrieved_at):
         for article in law.findall('./法規內容/條文'):
             number = article.findtext('條號', '').strip()
             key = article_key(number)
-            if key not in scope['articles']:
+            if key not in scope:
                 continue
             # XML parser normalizes CRLF to LF. No NFKC, whitespace deletion or paraphrase.
             text = article.findtext('條文內容', '')
@@ -46,7 +52,7 @@ def parse_official(path, scopes, corpus_id, retrieved_at):
                 'doc_id': 'moj_' + law_id + '_' + key,
                 'law_id': law_id, 'law_name': law.findtext('法規名稱', '').strip(),
                 'article_no': number, 'article_key': key, 'text': text,
-                'domain': scope['domain'], 'source_url': article.get('SourceUrl') or url,
+                'domain': scope[key], 'source_url': article.get('SourceUrl') or url,
                 'retrieved_at': law.get('RetrievedAt') or retrieved_at,
                 'law_version_date': law.findtext('最新異動日期', '').strip() or None,
                 'effective_date_raw': law.findtext('生效日期', '').strip() or None,

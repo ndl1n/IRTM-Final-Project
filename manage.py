@@ -68,6 +68,18 @@ def command_build():
         manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding='utf-8')
     output = ROOT/config['corpus_path']
     write_jsonl(output, records)
+    import csv
+    by_id = {d['doc_id']: d for d in records}
+    for scope in scopes:
+        if not scope.get('civil_extension'):
+            continue
+        folder = ROOT/'data/civil'
+        folder.mkdir(exist_ok=True)
+        rows = [by_id['moj_B0000001_'+key] for key in scope['articles']]
+        with (folder/(scope['role']+'.csv')).open('w', encoding='utf-8-sig', newline='') as stream:
+            writer = csv.DictWriter(stream, fieldnames=list(rows[0]))
+            writer.writeheader()
+            writer.writerows(rows)
     print('Built %s verified-source records: %s' % (len(records), output))
 
 
@@ -158,9 +170,11 @@ def command_semantic():
 
 def command_package():
     output=ROOT/'dist/LawExplore_Starter.zip';output.parent.mkdir(exist_ok=True)
-    files=[ROOT/p for p in ['README.md','run.py','manage.py','Start-LawExplore.cmd','requirements-semantic.txt','.gitignore']]
-    for directory in ['src','tests','frontend','config','docs','data/seed','data/processed/official','data/annotations','data/research']:
-        files.extend(p for p in (ROOT/directory).rglob('*') if p.is_file() and '__pycache__' not in p.parts and p.suffix!='.pyc')
+    files=[ROOT/p for p in ['README.md','expand_civil.py','run.py','manage.py','Start-LawExplore.cmd','requirements-semantic.txt','.gitignore']]
+    for directory in ['src','tests','frontend','config','docs','data/civil','data/seed','data/processed/official','data/annotations','data/research']:
+        files.extend(p for p in (ROOT/directory).rglob('*')
+                     if p.is_file() and '__pycache__' not in p.parts and p.suffix != '.pyc'
+                     and p.name not in {'v5-v6.csv', 'v6-review.csv'})
     with zipfile.ZipFile(output,'w',zipfile.ZIP_DEFLATED) as z:
         for p in sorted(set(files)):z.write(p,'LawExplore/'+p.relative_to(ROOT).as_posix())
     print(str(output)+' | '+str(len(files))+' files')

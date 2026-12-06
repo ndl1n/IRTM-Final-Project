@@ -1,5 +1,5 @@
 {
-  "corpus_id": "official_five_domains_20261129_v5",
+  "corpus_id": "official_daily_life_20261205_v6",
   "corpus_path": "data/processed/official/corpus.jsonl",
   "phrase_path": "data/seed/phrases.json",
   "logging_enabled": false
