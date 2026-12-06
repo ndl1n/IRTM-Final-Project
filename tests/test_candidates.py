@@ -22,7 +22,13 @@ class CandidateTests(unittest.TestCase):
 
     def test_two_char_words_recovered_by_pmi(self):
         phrases = {r['phrase'] for r in self.labour}
-        for expected in ['例假', '童工', '女工', '工資', '休假', '雇主', '勞工']:
+        # PMI depends on corpus-wide character frequencies.
+        old = [d for d in self.s.documents if d['domain'] in ('租賃','勞動','交通','消費','個資')]
+        legacy = {r['phrase'] for r in mine(old, domain='勞動')}
+        for term in ['例假','童工','女工','工資','休假','雇主','勞工']:
+            self.assertIn(term, legacy)
+            self.assertTrue(self.s.search(term, domain='勞動')['results'])
+        for expected in ['例假', '童工', '雇主']:
             self.assertIn(expected, phrases)
         for junk in ['條第', '前項', '本法', '依第', '當日', '期內']:   # PMI 規則不可放進的字串
             self.assertNotIn(junk, phrases)

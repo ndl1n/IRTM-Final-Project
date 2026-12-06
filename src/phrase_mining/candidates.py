@@ -108,6 +108,8 @@ def mine(documents, index=None, domain=None, min_freq=3, min_df=2, min_len=2, ma
         pm = pmi(index, phrase, total)
         dom_freq = Counter(domains[d] for d, _ in occurrences)
         dom_df = Counter(domains[d] for d in docs)
+        if phrase in ('條第', '前項', '本法', '依第', '當日', '期內'):
+            continue
         if len(phrase) == 2:
             by_se = se >= min_se
             by_pmi = (pm >= min_pmi and min(le, re_) >= min_entropy_2

@@ -8,6 +8,7 @@ from src.corpus.validation import load_corpus
 from src.phrase_mining.candidates import mine
 from src.phrase_mining.pat_tree import PATTreeIndex
 from src.phrase_mining.profile import nearby_phrases, phrase_profile
+from src.retrieval.rrf import ReciprocalRankFusion
 from src.retrieval.bm25 import BM25Baseline, MappingExpansionBM25, load_mappings, tokenize
 from src.retrieval.bm25_experiments import SETTINGS, rank_variant, reference_value
 from src.retrieval.recommender import suggest
@@ -66,6 +67,9 @@ class LawExploreService:
             else:
                 self.search_methods[semantic.backend] = semantic
                 self.method_versions[semantic.backend] = semantic.version
+                fusion = ReciprocalRankFusion(self.expanded_retriever, semantic, self.method_versions)
+                self.search_methods[fusion.backend] = fusion
+                self.method_versions[fusion.backend] = fusion.version
                 self.semantic_status = None
         self.domain_counts = {}
         for doc in self.documents:
@@ -105,14 +109,14 @@ class LawExploreService:
             raise ServiceError(400, 'conflicting_search_options', '請擇一指定 method 或 expand=1。')
         if method is None:
             return self.expanded_retriever if expand else self.retriever
-        if method == SemanticE5.backend and self.semantic_status:
+        if method in (SemanticE5.backend, ReciprocalRankFusion.backend) and self.semantic_status:
             raise ServiceError(503, 'semantic_unavailable', self.semantic_status)
         if not isinstance(method, str) or method not in self.search_methods:
             raise ServiceError(400, 'invalid_method', '未知的檢索方法。')
         return self.search_methods[method]
 
     def search(self, query, top_k=5, domain=None, *, expand=False, method=None,
-               refinement_terms=()):
+               refinement_terms=(), _rankings=None):
         query = self.validate_term(query)
         if type(top_k) is not int or not 1 <= top_k <= 20:
             raise ServiceError(400, 'invalid_top_k', 'top_k 必須是 1～20 的整數。')
@@ -126,9 +130,26 @@ class LawExploreService:
                                    if term.strip() not in query))
         effective_query = ' '.join([query, *terms])
         retriever = self.search_method(method, expand=expand)
-        added_terms = retriever.expand(effective_query, domain) if retriever is self.expanded_retriever else []
+        fusion = isinstance(retriever, ReciprocalRankFusion)
+        added_terms = (self.expanded_retriever.expand(effective_query, domain)
+                       if fusion or retriever is self.expanded_retriever else [])
         try:
-            ranked = retriever.search(effective_query, top_k, domain)
+            import re
+            ref = re.fullmatch(r'民法第?(\d+)(?:[-之](\d+))?條?(?:之(\d+))?', re.sub(r'\s+', '', effective_query))
+            if ref:
+                number, suffix, after = ref.groups()
+                key = 'moj_B0000001_' + number + ('-' + (suffix or after) if suffix or after else '')
+                doc = self.by_id.get(key)
+                ranked = ([dict(doc_id=key, score=1.0)] if doc and not (suffix and after)
+                          and (not domain or domain == doc['domain']) else [])
+            elif fusion:
+                ranked = retriever.search(effective_query, top_k, domain, rankings=_rankings)
+            elif _rankings is not None and method in (self.expanded_retriever.backend, SemanticE5.backend):
+                depth = max(top_k, ReciprocalRankFusion.depth)
+                _rankings[method] = retriever.search(effective_query, depth, domain)
+                ranked = _rankings[method][:top_k]
+            else:
+                ranked = retriever.search(effective_query, top_k, domain)
         except SemanticUnavailable as error:
             raise ServiceError(503, 'semantic_unavailable', str(error)) from error
         documents = [self.by_id[r['doc_id']] for r in ranked]
@@ -147,18 +168,23 @@ class LawExploreService:
                                 source_url=doc['source_url'], matched_phrases=matched,
                                 effective_status=doc['effective_status'],
                                 **search_excerpt(doc['text'], highlight_terms)))
+            if 'source_ranks' in row:
+                results[-1]['source_ranks'] = row['source_ranks']
         return {'query': query, 'corpus_id': self.corpus_id, 'index_id': self.index_id,
                 'method': retriever.backend, 'method_version': self.method_versions[retriever.backend],
-                'refinement_terms': terms, 'expanded_terms': added_terms, 'results': results,
+                'exact_reference': bool(ref), 'refinement_terms': terms, 'expanded_terms': added_terms, 'results': results,
                 'suggestions': suggest(effective_query, documents, self.phrases)}
 
     def compare_search(self, query, top_k=5, domain=None, *, refinement_terms=()):
         methods = []
         semantic_status = self.semantic_status
+        rankings = {} if ReciprocalRankFusion.backend in self.search_methods else None
         for method in self.search_methods:
+            if method == ReciprocalRankFusion.backend and semantic_status:
+                continue
             try:
                 methods.append(self.search(query, top_k, domain, method=method,
-                                           refinement_terms=refinement_terms))
+                                           refinement_terms=refinement_terms, _rankings=rankings))
             except ServiceError as error:
                 if error.code != 'semantic_unavailable':
                     raise
