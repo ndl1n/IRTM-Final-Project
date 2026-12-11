@@ -81,14 +81,87 @@ def build(seed_rows, documents, index, mined_by_domain, existing_keys):
     return out, problems
 
 
+REVIEW = ROOT/'data/research/auto-mapping-review.csv'
+ACCEPTED = ROOT/'data/research/auto-mappings.csv'
+STATUSES = {'採用', '修改', '刪除'}
+MAPPING_FIELDS = ['kind', 'id', 'corpus_id', 'doc_id', 'query_id', 'text', 'target', 'label', 'evidence',
+                  'source_url', 'author']
+
+
+def apply_review(draft_rows, review_rows, by_id, corpus_id):
+    """Merge the reviewed decisions into the draft and return (draft, accepted mapping rows, problems).
+    `修改` keeps the reviewer's colloquial/target; a changed target must still occur in the evidence article."""
+    review = {r['id']: r for r in review_rows}
+    problems = sorted(set(review) ^ {r['id'] for r in draft_rows})
+    problems = ['編號不一致：' + i for i in problems]
+    merged, accepted = [], []
+    for row in draft_rows:
+        r = review.get(row['id'])
+        if not r:
+            continue
+        if r['status'] not in STATUSES:
+            problems.append('%s：審核結果不是採用、修改或刪除' % row['id'])
+            continue
+        if not r['review_note'].strip():
+            problems.append('%s：缺少理由' % row['id'])
+        changed = (r['colloquial'], r['target']) != (row['colloquial'], row['target'])
+        if changed and r['status'] != '修改':
+            problems.append('%s：說法或法律詞被改過，審核結果應為「修改」' % row['id'])
+        row = {k: v for k, v in row.items() if k != 'reviewer'}
+        row.update(status=r['status'], colloquial=r['colloquial'], target=r['target'], review_note=r['review_note'])
+        merged.append(row)
+        if r['status'] == '刪除':
+            continue
+        if r['target'] not in by_id[row['doc_id']]['text']:
+            problems.append('%s：法律詞「%s」不在 %s 原文中' % (row['id'], r['target'], row['doc_id']))
+            continue
+        accepted.append({'kind': 'mapping', 'id': row['id'], 'corpus_id': corpus_id, 'doc_id': row['doc_id'],
+                         'query_id': '', 'text': r['colloquial'], 'target': r['target'], 'label': row['label'],
+                         'evidence': '%s；法律詞來源：%s；審核：%s' % (row['evidence'], row['source'], r['review_note']),
+                         'source_url': row['source_url'], 'author': 'E'})
+    return merged, accepted, problems
+
+
+def load_auto_mappings(path=ACCEPTED):
+    """{colloquial: [legal term, ...]} for experiments; not loaded by the website."""
+    mappings = {}
+    for row in read_csv(path):
+        mappings.setdefault(row['text'], [])
+        if row['target'] not in mappings[row['text']]:
+            mappings[row['text']].append(row['target'])
+    return mappings
+
+
+def write_rows(path, rows, fields=None):
+    with Path(path).open('w', encoding='utf-8-sig', newline='') as f:
+        w = csv.DictWriter(f, fieldnames=fields or list(rows[0]))
+        w.writeheader()
+        w.writerows(rows)
+
+
 def main(argv=None):
     import argparse
     from src.phrase_mining.candidates import mine
     from src.services import LawExploreService
     parser = argparse.ArgumentParser(prog='python -m src.evaluation.auto_mappings')
     parser.add_argument('--top', type=int, default=0, help='print the top-N PAT-tree candidates per domain')
+    parser.add_argument('--apply-review', action='store_true',
+                        help='merge data/research/auto-mapping-review.csv into the draft and write auto-mappings.csv')
     args = parser.parse_args(argv)
     service = LawExploreService()
+    if args.apply_review:
+        merged, accepted, problems = apply_review(read_csv(DRAFT), read_csv(REVIEW), service.by_id, service.corpus_id)
+        for p in problems:
+            print('問題：' + p)
+        if problems:
+            raise SystemExit(1)
+        write_rows(DRAFT, merged)
+        write_rows(ACCEPTED, accepted, MAPPING_FIELDS)
+        counts = Counter(r['status'] for r in merged)
+        print('審核完成：採用 %d、修改 %d、刪除 %d；寫出 %s（%d 組，%d 個法律詞）' % (
+            counts['採用'], counts['修改'], counts['刪除'], ACCEPTED.relative_to(ROOT), len(accepted),
+            len({r['target'] for r in accepted})))
+        return
     existing_keys = set(service.expanded_retriever.mappings)
     existing_targets = {t for v in service.expanded_retriever.mappings.values() for t in v}
     mined = {}
