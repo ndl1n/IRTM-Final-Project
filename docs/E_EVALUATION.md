@@ -2,6 +2,8 @@
 
 負責：E（道路交通管理處罰條例）。改動：`src/evaluation/metrics.py`、`data/annotations/E.csv`、新增 `tests/test_evaluation.py` 與本文件。
 
+找不好的題目與原因分類見 [錯誤分析](E_ERROR_ANALYSIS.md)。
+
 ## 研究頁的五法比較
 
 RRF 取 BM25＋口語擴充與 E5 各自的前十名，按文件 ID 合併，加總每次入榜的 1 / (60 + 名次)。名次從 1 起算，同分優先依擴充 BM25 排序。候選全在既有判分聯集內，沿用同一份標註。 [RRF 原始論文](https://cormack.uwaterloo.ca/cormacksigir09-rrf.pdf)
