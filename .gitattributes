@@ -3,3 +3,6 @@ data/annotations/B.csv -text whitespace=cr-at-eol
 data/research/demo-review.csv -text whitespace=cr-at-eol
 data/research/semantic_pool.csv -text whitespace=cr-at-eol
 data/seed/official_sample.xml -text whitespace=cr-at-eol
+
+# Preserve embedded LF in civil article text on Windows checkouts.
+data/civil/*.csv text eol=lf

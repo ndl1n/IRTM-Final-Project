@@ -1,4 +1,4 @@
-"""E: error analysis — which questions fail, why, and which colloquial mappings help or hurt.
+"""E: error analysis — which questions fail, why, and score differences on queries matching each colloquial mapping.
 
 Reads the frozen research report (data/research/retrieval-report.json) and the manual labels in
 data/research/error-analysis.csv. Run from the project root:
@@ -33,22 +33,21 @@ def is_failure(case):
     return any(case['methods'][m]['metrics']['DirectHit@5'] == 0 for m in (EXPANDED, RRF))
 
 
-def rank_of(case, method, doc_id):
-    ids = case['methods'][method]['document_ids']
-    return ids.index(doc_id) + 1 if doc_id in ids else None
-
-
 def signals(dataset_id, case, by_id, tokenize, expander):
     """Objective numbers that support (not replace) the manual label."""
     targets = [d for d, g in case['relevance'].items() if g == 2]
     bigrams = sorted({t for t in tokenize(case['query']) if len(t) == 2})
-    best = max(targets, key=lambda d: min(rank_of(case, m, d) or 99 for m in SHORT), default=None)
-    shared = [t for t in bigrams if best and t in by_id[best]['text']]
+    ranks = {
+        method: next((rank for rank, doc in enumerate(case['methods'][method]['document_ids'], 1)
+                      if doc in targets), None)
+        for method in SHORT
+    }
+    shared = [term for term in bigrams if any(term in by_id[doc]['text'] for doc in targets)]
     top5 = case['methods'][EXPANDED]['document_ids'][:5]
     return {
         'dataset': dataset_id, 'query_id': case['id'], 'domain': case['domain'], 'query': case['query'],
-        'target': best or '',
-        **{'rank_' + SHORT[m]: (rank_of(case, m, best) if best else None) for m in SHORT},
+        'targets': '、'.join(targets),
+        **{'rank_' + SHORT[m]: ranks[m] for m in SHORT},
         'shared_bigrams': len(shared), 'query_bigrams': len(bigrams), 'shared_terms': '、'.join(shared),
         'other_domain_in_top5': sum(by_id[d]['domain'] != case['domain'] for d in top5),
         'expanded_terms': '、'.join(expander.expand(case['query'])),
@@ -80,10 +79,10 @@ def mapping_impact(report, expander):
     for cov in coverage.values():
         cov['delta_triggered'] = round(cov['delta_triggered'] / cov['triggered'], 3) if cov['triggered'] else 0.0
     impact = [{'mapping': k, 'targets': '、'.join(expander.mappings.get(k, [])), 'questions': len(v),
-               'helped': sum(d > 1e-9 for _, d in v), 'hurt': sum(d < -1e-9 for _, d in v),
-               'total_delta': round(sum(d for _, d in v), 3), 'query_ids': '、'.join(q for q, _ in v)}
+               'queries_improved': sum(d > 1e-9 for _, d in v), 'queries_declined': sum(d < -1e-9 for _, d in v),
+               'sum_query_delta': round(sum(d for _, d in v), 3), 'query_ids': '、'.join(q for q, _ in v)}
               for k, v in rows.items()]
-    impact.sort(key=lambda r: (r['total_delta'], r['mapping']))
+    impact.sort(key=lambda r: (r['sum_query_delta'], r['mapping']))
     return impact, coverage
 
 
@@ -110,7 +109,7 @@ def analyse(report, labels, by_id, tokenize, expander):
                      if f['rank_E5'] and f['rank_E5'] <= 5 and not (f['rank_BM25+小抄'] and f['rank_BM25+小抄'] <= 5)]
     summary = {'questions': sum(1 for _ in cases(report)), 'failures': len(failures),
                'by_category': {c: counts.get(c, 0) for c in CATEGORIES}, 'by_dataset': dict(Counter(f['dataset'] for f in failures)),
-               'zero_shared_bigrams': sum(f['shared_bigrams'] == 0 for f in failures if f['target']),
+               'zero_shared_bigrams': sum(f['shared_bigrams'] == 0 for f in failures if f['targets']),
                'rescued_by_e5': rescued_by_e5, 'mapping_coverage': coverage, 'problems': problems}
     return failures, impact, summary
 
@@ -132,10 +131,10 @@ def render(failures, impact, summary):
         lines.append('| %s | %s | %s | %s → %s | %s / %s / %s |' % (
             f['query_id'], f['category'], f['query'], f['user_words'], f['law_words'],
             fmt(f['rank_BM25+小抄']), fmt(f['rank_E5']), fmt(f['rank_RRF'])))
-    lines += ['', '## 讓分數下降的小抄', '', '| 小抄 | 補上的詞 | 觸發題數 | 進步 / 退步 | nDCG 變化合計 |', '|---|---|---:|---|---:|']
+    lines += ['', '## 觸發時曾出現整題分數下降的規則', '', '同題可觸發多條規則。每列統計整題分差，跨列加總會重複計算。', '', '| 小抄 | 補上的詞 | 觸發題數 | 進步 / 退步 | nDCG 變化合計 |', '|---|---|---:|---|---:|']
     for r in impact:
-        if r['hurt']:
-            lines.append('| %s | %s | %d | %d / %d | %+.2f |' % (r['mapping'], r['targets'] or '（規則）', r['questions'], r['helped'], r['hurt'], r['total_delta']))
+        if r['queries_declined']:
+            lines.append('| %s | %s | %d | %d / %d | %+.2f |' % (r['mapping'], r['targets'] or '（規則）', r['questions'], r['queries_improved'], r['queries_declined'], r['sum_query_delta']))
     return '\n'.join(lines) + '\n'
 
 

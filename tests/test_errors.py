@@ -1,7 +1,7 @@
 """E: error-analysis tests — selection rule, label coverage and mapping impact on toy data."""
 import unittest
 from src.evaluation.errors import (BM25, CATEGORIES, E5, EXPANDED, RRF, analyse, is_failure, mapping_impact,
-                                   read_labels)
+                                   read_labels, signals)
 
 
 def case(qid, query, hits, ranks):
@@ -35,8 +35,19 @@ class ErrorAnalysisTests(unittest.TestCase):
         self.assertEqual(summary['problems'], {'unlabelled': ['q1'], 'stale_labels': ['q9']})
         self.assertEqual(failures[0]['rank_BM25+小抄'], 2)
         self.assertEqual(impact[0]['mapping'], '房東')
-        self.assertAlmostEqual(impact[0]['total_delta'], .3)
+        self.assertAlmostEqual(impact[0]['sum_query_delta'], .3)
         self.assertEqual(summary['mapping_coverage']['dev']['triggered'], 1)
+
+    def test_multiple_answers_are_ranked_per_method(self):
+        sample = case('q', '房屋', {}, {BM25: (['x', 'a'], .2), E5: (['b'], .6)})
+        sample['relevance'] = {'missing': 2, 'a': 2, 'b': 2, 'x': 1}
+        docs = {doc: {'text': doc, 'domain': 'D'} for doc in sample['relevance']}
+        docs['b']['text'] = '房屋'
+        result = signals('dev', sample, docs, lambda query: [query], Expander())
+        self.assertEqual(result['rank_BM25'], 2)
+        self.assertEqual(result['rank_E5'], 1)
+        self.assertIsNone(result['rank_RRF'])
+        self.assertEqual(result['shared_bigrams'], 1)
 
     def test_project_labels_are_valid(self):
         labels = read_labels()
