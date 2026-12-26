@@ -24,6 +24,37 @@ class HTTPTests(unittest.TestCase):
             with urllib.request.urlopen(self.base+path,timeout=5) as r:return r.status,r.read()
         except urllib.error.HTTPError as e:return e.code,e.read()
 
+    def test_phrase_filter_candidates_and_excerpts_follow_all_selected_terms(self):
+        def fetch(terms):
+            return self.request('/phrase-filter?' + urlencode({
+                'corpus_id': self.service.corpus_id, 'term': terms}, doseq=True))
+
+        terms = ['押金', '點交']
+        status, body = fetch(terms)
+        self.assertEqual(status, 200)
+        result = json.loads(body)
+        expected = [d for d in self.service.documents if all(t in d['text'] for t in terms)]
+        self.assertEqual({d['doc_id'] for d in expected}, {d['doc_id'] for d in result['documents']})
+        self.assertTrue(result['candidates'])
+        for candidate in result['candidates']:
+            self.assertNotIn(candidate['phrase'], terms)
+            self.assertEqual(candidate['cooccurrence_df'],
+                             sum(candidate['phrase'] in d['text'] for d in expected))
+        third = '所有權'
+        status, body = fetch(terms + [third])
+        self.assertEqual(status, 200)
+        docs = json.loads(body)['documents']
+        self.assertEqual(len(docs), sum(third in d['text'] for d in expected))
+        self.assertTrue(docs)
+        for doc in docs:
+            highlighted = []
+            for excerpt in doc['excerpts']:
+                self.assertIn(excerpt['text'], self.service.by_id[doc['doc_id']]['text'])
+                highlighted.extend(excerpt['text'][r['start']:r['end']] for r in excerpt['ranges'])
+            self.assertEqual(set(highlighted), set(terms + [third]))
+        self.assertEqual(json.loads(fetch(terms + ['無此測試詞組'])[1])['documents'], [])
+        self.assertEqual(fetch([])[0], 400)
+
     def test_end_to_end_search_document_phrase(self):
         corpus=self.service.corpus_id
         status,body=self.request('/search?'+urlencode({'query':'修繕','corpus_id':corpus}))
@@ -82,6 +113,18 @@ class HTTPTests(unittest.TestCase):
         evidence = json.loads(body)['related_terms'][0]
         self.assertEqual(evidence['cooccurrence_df'], edge['cooccurrence_df'])
         self.assertEqual(len(evidence['evidence']), edge['cooccurrence_df'])
+
+    def test_relation_preview_uses_source_text_for_different_pairs(self):
+        for term, candidate in [('個人資料', '蒐集'), ('蒐集', '個人資料'), ('押金', '點交')]:
+            path = '/phrases/' + quote(term) + '?' + urlencode({
+                'corpus_id': self.service.corpus_id, 'candidate': candidate})
+            status, body = self.request(path)
+            self.assertEqual(status, 200)
+            preview = json.loads(body)['preview']
+            excerpt, = preview['excerpts']
+            self.assertIn(excerpt['text'], self.service.by_id[preview['doc_id']]['text'])
+            self.assertEqual({excerpt['text'][r['start']:r['end']] for r in excerpt['ranges']},
+                             {term, candidate})
 
     def test_search_expansion_uses_c_mappings_without_changing_default(self):
         path = '/search?' + urlencode({'query': '網購退貨', 'domain': '消費',

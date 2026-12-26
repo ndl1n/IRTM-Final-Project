@@ -136,7 +136,7 @@
     <button class="text-button jump-to-graph" id="jump-to-graph" type="button">查看詞組關聯圖 ↓</button>
     <section class="surface phrase-documents" aria-labelledby="phrase-documents-title">
      <div class="section-heading">
-      <h2 id="phrase-documents-title"><span class="section-icon" aria-hidden="true">▤</span>命中文本</h2>
+      <h2 id="phrase-documents-title"><span class="section-icon" aria-hidden="true">▤</span><span id="phrase-list-label">命中文本</span></h2>
       <span id="phrase-document-count" class="subtle"></span>
      </div>
      <div id="phrase-documents"></div>
@@ -145,19 +145,37 @@
     <section class="surface phrase-network" aria-labelledby="phrase-graph-title">
      <div class="section-heading">
       <h2 id="phrase-graph-title" tabindex="-1"><span class="section-icon" aria-hidden="true">◎</span>詞組關聯圖</h2>
-      <span id="graph-instructions" class="subtle">點節點換詞，點連線筆數看原文</span>
+      <span id="graph-instructions" class="subtle">點詞語繼續探索，點連線上的數字預覽原文</span>
      </div>
+     <div class="suggestion-chips graph-modes" role="group" aria-label="詞組關聯模式">
+      <button type="button" class="suggestion-chip" id="mode-explore" aria-pressed="true">沿關聯探索</button>
+      <button type="button" class="suggestion-chip" id="mode-filter" aria-pressed="false">同篇篩選</button>
+     </div>
+     <section id="phrase-filter-panel" hidden aria-label="同篇篩選條件">
+      <div id="filter-selected" class="suggestion-chips" aria-label="已選詞組"></div>
+      <form id="filter-form" class="phrase-entry">
+       <input id="filter-input" maxlength="200" required aria-label="加入篩選詞組" placeholder="輸入自訂詞組">
+       <button class="primary" type="submit"><span aria-hidden="true">＋</span> 加入</button>
+      </form>
+      <p class="subtle" role="status" id="filter-status"></p>
+     </section>
      <div id="phrase-graph"></div>
-     <div id="phrase-directions"></div>
+     <details id="filter-extra" hidden><summary>更多可加入的詞組</summary><div class="suggestion-chips" id="filter-candidates"></div></details>
      <section id="phrase-evidence" class="phrase-evidence" aria-labelledby="phrase-evidence-title" hidden>
       <div class="section-heading">
        <h3 id="phrase-evidence-title" tabindex="-1">共現證據</h3>
        <button class="text-button" id="close-phrase-evidence" type="button">收起證據</button>
       </div>
       <p class="subtle" id="phrase-evidence-status" role="status"></p>
-      <div id="phrase-evidence-documents"></div>
-      <button class="outline-button" id="more-phrase-evidence" type="button" hidden>顯示更多證據</button>
+      <div id="phrase-preview"></div>
+      <details id="phrase-evidence-details" hidden>
+       <summary id="phrase-evidence-summary">展開共現證據</summary>
+       <p class="subtle" id="phrase-evidence-stats"></p>
+       <div id="phrase-evidence-documents"></div>
+       <button class="outline-button" id="more-phrase-evidence" type="button" hidden>顯示更多證據</button>
+      </details>
      </section>
+     <div id="phrase-directions"></div>
     </section>
     <div class="phrase-aside">
      <details class="surface phrase-statistics">

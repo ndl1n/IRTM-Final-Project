@@ -65,9 +65,11 @@ def create_server(host='127.0.0.1', port=8765, service=None):
                     return self.send(200, json.loads((service.root/'config/team.json').read_text(encoding='utf-8')))
                 params = parse_qs(url.query, keep_blank_values=True)
                 get = lambda k, default='': params.get(k, [default])[0]
-                if url.path not in ('/search', '/search/compare', '/suggest', '/research/bm25') and not url.path.startswith(('/phrases/','/documents/')):
+                if url.path not in ('/search', '/search/compare', '/suggest', '/research/bm25', '/phrase-filter') and not url.path.startswith(('/phrases/','/documents/')):
                     raise ServiceError(404, 'not_found', '找不到這個路徑。')
                 service.check_corpus(get('corpus_id'))
+                if url.path == '/phrase-filter':
+                    return self.send(200, service.phrase_filter(params.get('term', [])))
                 if url.path == '/research/bm25':
                     try:
                         value = float(get('value'))
