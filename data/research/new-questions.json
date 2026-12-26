@@ -1,6 +1,6 @@
 {
   "id": "new-questions",
-  "description": "新考卷 N01–N22：組員在看到自動小抄之前出題，答案由出題者用全國法規資料庫查找；2026-12-12 匯入後鎖定，不再修改題目與出題者答案。",
+  "description": "N01～N22 的情境由 AI 協助起草。答案所列條文、相關性分數與理由由 AI 核對法規及專案語料後填入 Google 表。問句與答案標註沿用 10741fe 的凍結版本。",
   "source": "Google 試算表「IRTM 新題目出題表」，原始匯出見 new-questions-sheet.csv",
   "queries": [
     {

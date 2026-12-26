@@ -1,7 +1,7 @@
 """E: evaluate on the frozen new questions N01–N22 — does the PAT-tree auto-mapping table help?
 
 Methods: BM25, BM25 + existing mappings, BM25 + existing + auto mappings (data/research/auto-mappings.csv),
-and E5 / RRF when the local semantic model is installed. Relevance = the question writer's answers plus
+and E5 / RRF when the local semantic model is installed. Relevance = the frozen answer labels plus
 pool judgments (data/research/new-questions-pool.csv) for every top-10 document no one has judged yet.
 Run from the project root:
     python -X utf8 -m src.evaluation.new_test            # scores + list of documents still to judge
@@ -13,6 +13,8 @@ import random
 from pathlib import Path
 
 from src.evaluation.metrics import METRICS, evaluate, paired_tests
+from src.retrieval.rrf import ReciprocalRankFusion
+from src.retrieval.semantic import SemanticE5
 
 ROOT = Path(__file__).resolve().parents[2]
 QUESTIONS = ROOT/'data/research/new-questions.json'
@@ -35,7 +37,7 @@ def read_pool(path=POOL):
 
 
 def qrels_for(questions, pool):
-    """Writer's answers win over pool judgments for the same document."""
+    """Frozen labels take precedence over pool judgments for the same document."""
     qrels = {}
     for q in questions:
         merged = dict(pool.get(q['id'], {}))
@@ -53,8 +55,9 @@ def build_methods(service, auto_mappings):
     auto = MappingExpansionBM25(service.documents, merged, baseline=service.retriever,
                                 contextual_expansions=service.expanded_retriever.contextual_expansions)
     methods = {BASE: service.retriever, EXPANDED: service.expanded_retriever, AUTO: auto}
-    if getattr(service, 'semantic', None) is not None:
-        methods['E5'] = service.semantic
+    for name, backend in [('E5', SemanticE5.backend), ('RRF', ReciprocalRankFusion.backend)]:
+        if backend in service.search_methods:
+            methods[name] = service.search_methods[backend]
     return methods, auto
 
 
@@ -63,14 +66,6 @@ def rank(methods, questions):
     for q in questions:
         for name, retriever in methods.items():
             runs[name][q['id']] = [r['doc_id'] for r in retriever.search(q['query'], TOP_K)]
-    if 'E5' in runs:  # reciprocal rank fusion of expanded BM25 and E5, as in src/retrieval/rrf.py
-        runs['RRF'] = {}
-        for qid in runs[EXPANDED]:
-            scores = {}
-            for name in (EXPANDED, 'E5'):
-                for i, d in enumerate(runs[name][qid], 1):
-                    scores[d] = scores.get(d, 0) + 1 / (60 + i)
-            runs['RRF'][qid] = [d for d, _ in sorted(scores.items(), key=lambda kv: -kv[1])[:TOP_K]]
     return runs
 
 
@@ -109,8 +104,8 @@ def render(questions, runs, qrels, per_method, summary, by_group, groups, tests,
     judged = sum(1 for q in questions for name in names for d in runs[name][q['id']] if d in qrels[q['id']])
     total = sum(len(runs[name][q['id']]) for q in questions for name in names)
     lines = ['# 新考卷 N01–N22 評估', '',
-             '題數 %d；前 %d 名已判分比例 %.0f%%%s。' % (len(questions), TOP_K, 100 * judged / total,
-                                                  '' if not todo else '（還有 %d 筆待判，分數是下限）' % len(todo)),
+             '共 %d 題。各方法前 %d 名的入榜次數中，已有判分的占 %.0f%%%s。' % (len(questions), TOP_K, 100 * judged / total,
+                                                  '' if not todo else '（合併去重後有 %d 組題目與條文待判，指標依目前標註計算）' % len(todo)),
              '', '| 方法 | MRR@10 | Recall@5 | nDCG@10 | 前 5 名有直接答案 |', '|---|---:|---:|---:|---:|']
     for n in names:
         s = summary[n]
@@ -133,12 +128,14 @@ def render(questions, runs, qrels, per_method, summary, by_group, groups, tests,
     return '\n'.join(lines) + '\n'
 
 
-def write_csv(path, rows):
-    if rows:
-        with Path(path).open('w', encoding='utf-8-sig', newline='') as f:
-            w = csv.DictWriter(f, fieldnames=list(rows[0]))
-            w.writeheader()
-            w.writerows(rows)
+POOL_FIELDS = ('query_id', 'query', 'doc_id', 'law_name', 'article_no', 'text', 'grade', 'note')
+
+
+def write_csv(path, rows, fields):
+    with Path(path).open('w', encoding='utf-8-sig', newline='') as f:
+        writer = csv.DictWriter(f, fieldnames=fields)
+        writer.writeheader()
+        writer.writerows(rows)
 
 
 def main():
@@ -159,10 +156,10 @@ def main():
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT/'report.md').write_text(render(questions, runs, qrels, per_method, summary, by_group, groups, tests,
                                         added, todo, service.by_id), encoding='utf-8')
-    write_csv(OUT/'pool-todo.csv', todo)
+    write_csv(OUT/'pool-todo.csv', todo, POOL_FIELDS)
     rows = [{'query_id': q['id'], 'auto_added': '、'.join(added[q['id']]),
              **{'%s_%s' % (n, m): round(per_method[n][q['id']][m], 4) for n in runs for m in METRICS}} for q in questions]
-    write_csv(OUT/'per_query.csv', rows)
+    write_csv(OUT/'per_query.csv', rows, list(rows[0]))
     (OUT/'summary.json').write_text(json.dumps({'methods': summary, 'by_group': by_group, 'tests': tests,
                                                 'pool_todo': len(todo), 'runs': runs}, ensure_ascii=False, indent=2), encoding='utf-8')
     print(json.dumps({'pool_todo': len(todo), 'triggered': sum(triggered.values()),
