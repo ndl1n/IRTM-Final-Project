@@ -347,6 +347,21 @@ select {
 .more-quotations summary { color: var(--accent); }
 .phrase-document-card .card-actions { margin-top: .5rem; }
 .phrase-graph { position: relative; width: 100%; max-width: 29rem; aspect-ratio: 6/5; margin-inline: auto; }
+.graph-modes, #filter-selected, #filter-form { margin-block: .65rem; }
+.phrase-entry {
+  display: flex;
+  align-items: center;
+  gap: .4rem;
+  padding: .3rem;
+  border: 1px solid #adc5e9;
+  border-radius: 12px;
+  background: linear-gradient(110deg, var(--blue-soft), var(--surface) 70%);
+}
+.phrase-entry:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px #1b50c11a; }
+.phrase-entry input { flex: 1; width: 0; padding: .45rem .55rem; border: 0; background: transparent; color: var(--ink); }
+.phrase-entry input:focus-visible { outline: none; }
+.phrase-entry input::placeholder { color: var(--muted); }
+.phrase-entry .primary { min-height: 38px; padding-inline: .85rem; }
 .graph-line {
   position: absolute;
   left: 50%;
@@ -411,6 +426,8 @@ select {
 .jump-to-graph { display: none; }
 .phrase-evidence { margin-top: .8rem; padding-top: .55rem; border-top: 1px solid var(--line); }
 .phrase-evidence h3 { overflow-wrap: anywhere; }
+#phrase-evidence-details { margin-top: 1rem; }
+#phrase-evidence-details > summary { cursor: pointer; color: var(--accent); }
 .evidence-card { margin: 10px 0; padding: 10px; border-radius: 8px; background: #f4f8ff; }
 .evidence-card h4 { margin: 0; overflow-wrap: anywhere; }
 .evidence-label { margin: .55rem 0 .2rem; overflow-wrap: anywhere; }
@@ -546,6 +563,7 @@ dialog::backdrop { background: #142e5c70; backdrop-filter: blur(2px); }
   .workspace-grid { grid-template-columns: minmax(0, 1fr); }
   .phrase-top, .phrase-workspace, .phrase-aside { grid-template-columns: minmax(0, 1fr); }
   .jump-to-graph { display: block; justify-self: start; }
+  .phrase-workspace .phrase-network { grid-row: 2; }
   .graph-center { font-size: 1rem; }
   .search-hero { grid-template-columns: minmax(0, 1fr); min-height: auto; }
   .research-overview, .research-notes, .lab-grid { grid-template-columns: minmax(0, 1fr); }

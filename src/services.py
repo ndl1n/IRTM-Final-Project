@@ -15,7 +15,7 @@ from src.retrieval.recommender import suggest
 from src.retrieval.semantic import MODEL_DIR, MODEL_FILES, SemanticE5, SemanticUnavailable, dependencies_available
 from src.retrieval.snippets import search_excerpt
 from src.retrieval.tfidf import TFIDFCosine
-from src.relation_mining.relations import context, related_terms
+from src.relation_mining.relations import context, filter_excerpts, related_terms, relation_preview
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -245,11 +245,30 @@ class LawExploreService:
                 self.expanded_retriever.expand(term))
         return result
 
+    def phrase_filter(self, terms):
+        terms = list(dict.fromkeys(self.validate_term(term) for term in terms))
+        if not terms:
+            raise ServiceError(400, 'missing_terms', '請至少選擇一個詞組。')
+        matched = [doc for doc in self.documents if all(t in doc['text'] for t in terms)]
+        candidates = []
+        for phrase in self.phrases:
+            if phrase not in terms:
+                count = sum(phrase in doc['text'] for doc in matched)
+                if count:
+                    candidates.append({'phrase': phrase, 'cooccurrence_df': count})
+        candidates.sort(key=lambda row: (-row['cooccurrence_df'], row['phrase']))
+        documents = [dict(doc_id=d['doc_id'], law_name=d['law_name'], article_no=d['article_no'],
+                          source_url=d['source_url'], excerpts=filter_excerpts(d['text'], terms))
+                     for d in matched]
+        return {'terms': terms, 'documents': documents, 'candidates': candidates}
+
     def phrase_relation(self, term, candidate):
         term = self.validate_term(term)
         candidate = self.validate_term(candidate)
         rows = related_terms(
             term, self.phrase_index, [candidate],
             include_evidence=True, documents=self.documents)
+        preview = (relation_preview(rows[0]['cooccurrence_doc_ids'], self.by_id, term, candidate)
+                   if rows else None)
         return {'corpus_id': self.corpus_id, 'index_id': self.index_id,
-                'related_terms': rows}
+                'related_terms': rows, 'preview': preview}

@@ -3,7 +3,67 @@
 Calls return summary rows by default. Request evidence to include original text
 and match positions for both phrases in each shared document.
 """
+import re
+
 from src.phrase_mining.reference import positions
+
+SENTENCE_BOUNDARY = re.compile(r'(?<=[。！？])|[\r\n]+')
+
+
+def filter_excerpts(text, terms):
+    """Cover every selected term, preferring one sentence containing them all."""
+    sentences = [s.strip() for s in SENTENCE_BOUNDARY.split(text) if s.strip()]
+    remaining = list(terms)
+    excerpts = []
+    while remaining:
+        sentence = max(sentences, key=lambda s: (sum(t in s for t in remaining), -len(s)))
+        if not any(t in sentence for t in remaining):
+            # A literal query may itself span a sentence boundary.
+            term = remaining[0]
+            start = text.index(term)
+            sentence = context(text, start, start + len(term))['text']
+        found = [t for t in remaining if t in sentence]
+        ranges = []
+        for start, end in sorted((sentence.index(t), sentence.index(t) + len(t)) for t in found):
+            if ranges and start < ranges[-1]['end']:
+                ranges[-1]['end'] = max(end, ranges[-1]['end'])
+            else:
+                ranges.append({'start': start, 'end': end})
+        excerpts.append({'text': sentence, 'ranges': ranges})
+        remaining = [t for t in remaining if t not in found]
+    return excerpts
+
+
+def relation_preview(doc_ids, by_id, term, other):
+    """Pick a literal sentence from the shared documents, or two separate excerpts."""
+    best = None
+    for doc_id in doc_ids:
+        for sentence in SENTENCE_BOUNDARY.split(by_id[doc_id]['text']):
+            sentence = sentence.strip()
+            if term not in sentence or other not in sentence:
+                continue
+            score = len(sentence)
+            if best is None or score < best[0]:
+                best = (score, doc_id, sentence)
+
+    if best:
+        _, doc_id, sentence = best
+        ranges = sorted((sentence.index(p), sentence.index(p) + len(p)) for p in (term, other))
+        if ranges[1][0] < ranges[0][1]:
+            ranges = [(ranges[0][0], max(end for _, end in ranges))]
+        excerpts = [{'text': sentence, 'ranges': [{'start': a, 'end': b} for a, b in ranges]}]
+    else:
+        doc_id = doc_ids[0]
+        excerpts = []
+        text = by_id[doc_id]['text']
+        sentences = SENTENCE_BOUNDARY.split(text)
+        for phrase in (term, other):
+            passage = next((sentence.strip() for sentence in sentences if phrase in sentence), text)
+            start = passage.index(phrase)
+            excerpt = context(passage, start, start + len(phrase))
+            excerpts.append({'text': excerpt['text'], 'ranges': [
+                {'start': excerpt['match_start'], 'end': excerpt['match_end']}]})
+    return {'doc_id': doc_id, 'excerpts': excerpts}
 
 
 def related_terms(term, phrase_index, seed_phrases, limit=5, *,

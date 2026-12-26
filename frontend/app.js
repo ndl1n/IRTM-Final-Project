@@ -343,7 +343,7 @@ document.addEventListener('click', event => {
   }
   if (button.dataset.phrase !== undefined) {
     const focus = button.hasAttribute('data-graph-node') ? '#phrase-graph-title' : '#phrase-summary-title';
-    phraseExplorer.open(button.dataset.phrase, {focus});
+    phraseExplorer.open(button.dataset.phrase, {focus, newRoot: !button.closest('#phrase-result')});
   }
   if (button.dataset.doc) openDocument(button.dataset.doc);
 });
